@@ -1,0 +1,10 @@
+# Python dependencies for the Whisper transcription step
+# Install with: pip install -r requirements.txt
+openai-whisper
+
+# NOTE:
+# FFmpeg must also be installed on the machine as a system dependency.
+# It is not installed by pip.
+# - macOS: brew install ffmpeg
+# - Ubuntu/Debian: sudo apt install ffmpeg
+# - Windows: winget install Gyan.Dev.FFmpeg

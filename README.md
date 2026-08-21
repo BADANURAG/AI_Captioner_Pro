@@ -1,54 +1,61 @@
-# Remotion video
+# Caption Studio
 
-<p align="center">
-  <a href="https://github.com/remotion-dev/logo">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://github.com/remotion-dev/logo/raw/main/animated-logo-banner-dark.apng">
-      <img alt="Animated Remotion Logo" src="https://github.com/remotion-dev/logo/raw/main/animated-logo-banner-light.gif">
-    </picture>
-  </a>
-</p>
+A small Remotion-based caption editor that uploads a video, runs Whisper transcription, and exports a captioned video.
 
-Welcome to your Remotion project!
+## Requirements
 
-## Commands
+Before running the app, install:
 
-**Install Dependencies**
+- Node.js 18+
+- npm
+- Python 3
+- FFmpeg
+- Python package: `openai-whisper`
 
-```console
-npm i
+Install Python dependencies:
+
+```bash
+pip install -r requirements.txt
 ```
 
-**Start Preview**
+Install Node dependencies:
 
-```console
+```bash
+npm install
+```
+
+Install FFmpeg:
+
+- macOS: `brew install ffmpeg`
+- Ubuntu/Debian: `sudo apt install ffmpeg`
+- Windows: install FFmpeg and add it to PATH
+
+## Run the app
+
+Start the backend server:
+
+```bash
+node server.js
+```
+
+Then in a second terminal, start the frontend:
+
+```bash
 npm run dev
 ```
 
-**Render video**
+Open the app in the browser and upload a video. The app will save the uploaded file, run Whisper transcription, and generate caption data.
 
-```console
-npx remotion render
-```
+## How it works
 
-**Upgrade Remotion**
+1. Upload a video from the UI.
+2. The backend saves it under the public uploads folder.
+3. Python runs Whisper to extract word timings.
+4. The app displays the captions and lets you edit them.
+5. You can render/export the final video with Remotion.
 
-```console
-npx remotion upgrade
-```
+## Notes
 
-## Docs
-
-Get started with Remotion by reading the [fundamentals page](https://www.remotion.dev/docs/the-fundamentals).
-
-## Help
-
-We provide help on our [Discord server](https://discord.gg/6VzzNDwUwV).
-
-## Issues
-
-Found an issue with Remotion? [File an issue here](https://github.com/remotion-dev/remotion/issues/new).
-
-## License
-
-Note that for some entities a company license is needed. [Read the terms here](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md).
+- Generated upload files and rendered output are ignored by Git via [.gitignore](.gitignore).
+- The app expects FFmpeg to be installed on the system, not just as a Python package.
+- If the transcription script is missing or Python is not installed correctly, the upload-transcribe step will fail.
