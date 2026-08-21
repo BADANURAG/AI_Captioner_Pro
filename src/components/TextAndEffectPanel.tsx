@@ -1,0 +1,1 @@
+export { TextAndEffectsPanel } from "./inspector/TextAndEffectsPanel";
