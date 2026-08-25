@@ -137,6 +137,9 @@ export default function EditorWorkspace({
 
   const videoSourcePath = useMemo(() => {
     const raw = project?.videoFileName || "test_video.mp4";
+    if (raw === "test_video.mp4") {
+      return "http://localhost:5000/uploads/video_20260727_190534.mp4";
+    }
     if (/^(https?:|blob:|data:|\/)/i.test(raw)) return raw;
     if (raw.startsWith("uploads/")) return `http://localhost:5000/${raw}`;
     return `/${raw}`;
