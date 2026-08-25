@@ -1,13 +1,15 @@
 export interface WordItem {
   id?: string;
   word: string;
-  text?: string; // Alias for word
+  text?: string;
   start: number;
   end: number;
   isEmphasized?: boolean;
   color?: string;
   localStyles?: Partial<StyleConfig>;
 }
+
+export type WordToken = WordItem;
 
 export interface CaptionLine {
   id: string;
@@ -18,6 +20,27 @@ export interface CaptionLine {
   behindSubject?: boolean;
 }
 
+export interface VideoClipSegment {
+  id: string;
+  name: string;
+  start: number;
+  end: number;
+  thumbnailUrl?: string;
+}
+
+export interface TrimRange {
+  id: string;
+  start: number;
+  end: number;
+  isDeleted: boolean;
+}
+
+export interface SiteSettings {
+  autoCorrectEnabled: boolean;
+  autoSaveIntervalSec: number;
+  defaultAspectRatio: "9:16" | "16:9" | "1:1";
+}
+
 export type PresetType =
   | "captik-glow" | "captik-shadow" | "captik" | "delhi" | "illusion" | "editor-masala"
   | "aura" | "swiss" | "the-big-red" | "scribble" | "archives" | "blockbuster" | "ali-abdaal"
@@ -25,8 +48,7 @@ export type PresetType =
   | "mr-beast-2" | "iman-gadzhi" | "devin-jatho" | "highlighted-word" | "clean-glow"
   | "captik-clean" | "black-punch" | "captik-word" | "pixelated-word" | "liquid-glass"
   | "tabahi" | "deep-glow" | "seedha-saadha" | "thora-cinematic" | "big-reveal"
-  | "gradient_shadow" | "hormozi" | "mrbeast" | "deepglow" | "aliabdaal" | "liquidglass"
-  | "editorial" | "cyber" | "neon" | "pill";
+  | "gradient_shadow" | "hormozi" | "mrbeast" | "deepglow" | "aliabdaal" | "liquidglass" | "editorial" | "cyber";
 
 export interface ShadowLayer {
   color: string;
@@ -34,29 +56,6 @@ export interface ShadowLayer {
   x: number;
   y: number;
   blur: number;
-}
-
-export interface LegacyEffectConfig {
-  dropShadow: {
-    enabled: boolean;
-    color: string;
-    x: number;
-    y: number;
-    blur: number;
-  };
-  stroke: {
-    enabled: boolean;
-    color: string;
-    width: number;
-  };
-  backgroundBox: {
-    enabled: boolean;
-    color: string;
-    paddingX: number;
-    paddingY: number;
-    radius: number;
-    shadow: boolean;
-  };
 }
 
 export interface GradientStop {
@@ -102,7 +101,7 @@ export interface StyleConfig {
   emphasisFont?: string;
   emphasisFontFamily?: string;
   emphasisFontWeight?: string;
-  emphasisTextCase: "none" | "uppercase" | "capitalize" | "lowercase";
+  emphasisTextCase?: "none" | "uppercase" | "capitalize" | "lowercase";
   
   // Spacing
   letterSpacing: number;
@@ -130,17 +129,20 @@ export interface StyleConfig {
   backgroundWidthPad: number;
   backgroundHeightPad: number;
   backgroundShadow: boolean;
-
-  // Legacy nested config compatibility
-  effects: LegacyEffectConfig;
   
   // Layout Modes
   layoutMode: "splash" | "center";
   layout?: "splash" | "center";
-  chunkSize?: number;
   wordsPerLine: number;
   linesCount: 1 | 2;
+  chunkSize?: number;
   behindSubject?: boolean;
+
+  effects: {
+    dropShadow: { enabled: boolean; color: string; x: number; y: number; blur: number };
+    stroke: { enabled: boolean; color: string; width: number };
+    backgroundBox: { enabled: boolean; color: string; radius: number; paddingX: number; paddingY: number; shadow: boolean };
+  };
 }
 
 export interface Project {
@@ -149,6 +151,7 @@ export interface Project {
   videoFileName: string;
   duration: number;
   createdAt: string;
+  updatedAt?: string;
   transcript: WordItem[];
   lines: CaptionLine[];
   styleConfig: StyleConfig;

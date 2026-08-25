@@ -17738,7 +17738,7 @@ if (true) {
 
 
 },
-3032(__unused_rspack_module, __unused_rspack___webpack_exports__, __webpack_require__) {
+7217(__unused_rspack_module, __unused_rspack___webpack_exports__, __webpack_require__) {
 "use strict";
 
 // EXTERNAL MODULE: ./node_modules/remotion/dist/esm/index.mjs
@@ -18090,117 +18090,162 @@ const PRESET_LIBRARY = (/* unused pure expression or super */ null && ([
     }
 ]));
 
-;// CONCATENATED MODULE: ./src/services/subtitleEngine.ts
-function normalizeTemplateConfig(config = {}) {
-    const hasDropShadow = config.hasDropShadow ?? true;
-    const hasTextStroke = config.hasTextStroke ?? false;
-    const hasBackground = config.hasBackground ?? false;
-    const effectCompat = {
-        dropShadow: {
-            enabled: hasDropShadow,
-            color: config.dropShadowColor || "rgba(0,0,0,0.9)",
-            x: config.dropShadowX ?? 0,
-            y: config.dropShadowY ?? 4,
-            blur: config.dropShadowBlur ?? 14
-        },
-        stroke: {
-            enabled: hasTextStroke,
-            color: config.strokeColor || "#000000",
-            width: config.strokeWidth ?? 1
-        },
-        backgroundBox: {
-            enabled: hasBackground,
-            color: config.backgroundColor || "#000000",
-            paddingX: config.backgroundWidthPad ?? 20,
-            paddingY: config.backgroundHeightPad ?? 10,
-            radius: config.borderRadius ?? 16,
-            shadow: config.backgroundShadow ?? false
+;// CONCATENATED MODULE: ./src/data/templatesData.ts
+const BUILTIN_TEMPLATES = [
+    {
+        id: "captik-shadow",
+        name: "Captik Shadow",
+        isNew: true,
+        category: "dynamic",
+        description: "Dynamic splash scale with ambient shadow and standout keyword highlight",
+        config: {
+            fontFamily: "Inter",
+            fontWeight: "900",
+            fontSize: 34,
+            textCase: "uppercase",
+            layout: "splash",
+            primaryColor: "#FFFFFF",
+            emphasisMode: "spotlight",
+            emphasisColor: "#FACC15",
+            emphasisScale: 1.4,
+            effects: {
+                dropShadow: {
+                    enabled: true,
+                    color: "rgba(0,0,0,0.85)",
+                    x: 0,
+                    y: 4,
+                    blur: 12
+                },
+                stroke: {
+                    enabled: false,
+                    color: "#000000",
+                    width: 0
+                },
+                backgroundBox: {
+                    enabled: false,
+                    color: "transparent",
+                    radius: 0,
+                    paddingX: 0,
+                    paddingY: 0,
+                    shadow: false
+                }
+            }
         }
-    };
+    }
+];
+
+;// CONCATENATED MODULE: ./src/services/subtitleEngine.ts
+
+function normalizeTemplateConfig(config = {}) {
+    const fallback = BUILTIN_TEMPLATES["0"].config;
     return {
         preset: config.preset || "captik-shadow",
-        fontFamily: config.fontFamily || "Roboto",
-        fontWeight: config.fontWeight || "900",
-        fontSize: config.fontSize || 44,
+        fontFamily: config.fontFamily || fallback.fontFamily,
+        fontWeight: config.fontWeight || fallback.fontWeight,
+        fontSize: config.fontSize || fallback.fontSize,
         isBold: config.isBold ?? true,
         isItalic: config.isItalic ?? false,
-        textCase: config.textCase || "none",
+        textCase: config.textCase || fallback.textCase,
         textAlign: config.textAlign || "center",
         positionX: config.positionX ?? 50,
         positionY: config.positionY ?? 76,
-        layoutMode: config.layoutMode || config.layout || "splash",
-        layout: config.layout || config.layoutMode || "splash",
+        layoutMode: config.layoutMode || config.layout || fallback.layout || "splash",
+        layout: config.layout || config.layoutMode || fallback.layout || "splash",
         fillType: config.fillType || "solid",
-        solidColor: config.solidColor || config.textColor || "#FFFFFF",
-        textColor: config.textColor || config.solidColor || "#FFFFFF",
-        primaryColor: config.primaryColor || config.textColor || "#FFFFFF",
+        solidColor: config.solidColor || config.textColor || fallback.primaryColor,
+        textColor: config.textColor || config.solidColor || fallback.primaryColor,
+        primaryColor: config.primaryColor || config.textColor || fallback.primaryColor,
         gradient: config.gradient || {
             stops: [
                 {
-                    color: "#06B6D4",
+                    color: "#FACC15",
                     offset: 0
                 },
                 {
-                    color: "#3B82F6",
+                    color: "#F59E0B",
                     offset: 1
                 }
             ],
             angle: 90,
             level: "char"
         },
-        emphasisMode: config.emphasisMode || "spotlight",
-        emphasisColor: config.emphasisColor || "#06B6D4",
-        emphasisScale: config.emphasisScale || config.emphasisSizeMultiplier || 2.0,
-        emphasisFont: config.emphasisFont || config.emphasisFontFamily || config.fontFamily || "Roboto",
-        emphasisFontFamily: config.emphasisFontFamily || config.emphasisFont || config.fontFamily || "Roboto",
+        emphasisMode: config.emphasisMode || fallback.emphasisMode,
+        emphasisColor: config.emphasisColor || fallback.emphasisColor,
+        emphasisScale: config.emphasisScale || fallback.emphasisScale,
+        emphasisFont: config.emphasisFont || config.emphasisFontFamily || fallback.fontFamily,
+        emphasisFontFamily: config.emphasisFontFamily || config.emphasisFont || fallback.fontFamily,
         emphasisFontWeight: config.emphasisFontWeight || "900",
         emphasisTextCase: config.emphasisTextCase || "none",
         letterSpacing: config.letterSpacing ?? 0,
         wordSpacing: config.wordSpacing ?? 6,
         lineSpacing: config.lineSpacing ?? 1.0,
-        hasDropShadow: hasDropShadow,
-        dropShadowColor: config.dropShadowColor || "rgba(0,0,0,0.9)",
-        dropShadowX: config.dropShadowX ?? 0,
-        dropShadowY: config.dropShadowY ?? 4,
-        dropShadowBlur: config.dropShadowBlur ?? 14,
+        hasDropShadow: config.hasDropShadow ?? fallback.effects.dropShadow.enabled,
+        dropShadowColor: config.dropShadowColor || fallback.effects.dropShadow.color,
+        dropShadowX: config.dropShadowX ?? fallback.effects.dropShadow.x,
+        dropShadowY: config.dropShadowY ?? fallback.effects.dropShadow.y,
+        dropShadowBlur: config.dropShadowBlur ?? fallback.effects.dropShadow.blur,
         shadowLayers: config.shadowLayers || [
             {
                 color: "#000000",
-                opacity: 90,
+                opacity: 85,
                 x: 0,
                 y: 4,
-                blur: 14
+                blur: 12
             }
         ],
-        hasTextStroke: hasTextStroke,
-        strokeColor: config.strokeColor || "#000000",
+        hasTextStroke: config.hasTextStroke ?? fallback.effects.stroke.enabled,
+        strokeColor: config.strokeColor || fallback.effects.stroke.color,
         strokeOpacity: config.strokeOpacity ?? 100,
-        strokeWidth: config.strokeWidth ?? 1,
+        strokeWidth: config.strokeWidth ?? fallback.effects.stroke.width,
         strokeOffset: config.strokeOffset ?? 0,
-        hasBackground: hasBackground,
-        backgroundColor: config.backgroundColor || "#000000",
+        hasBackground: config.hasBackground ?? fallback.effects.backgroundBox.enabled,
+        backgroundColor: config.backgroundColor || fallback.effects.backgroundBox.color,
         backgroundOpacity: config.backgroundOpacity ?? 50,
-        borderRadius: config.borderRadius ?? 16,
-        backgroundWidthPad: config.backgroundWidthPad ?? 20,
-        backgroundHeightPad: config.backgroundHeightPad ?? 10,
+        borderRadius: config.borderRadius ?? fallback.effects.backgroundBox.radius,
+        backgroundWidthPad: config.backgroundWidthPad ?? fallback.effects.backgroundBox.paddingX,
+        backgroundHeightPad: config.backgroundHeightPad ?? fallback.effects.backgroundBox.paddingY,
         backgroundShadow: config.backgroundShadow ?? false,
-        effects: effectCompat,
         wordsPerLine: config.wordsPerLine ?? 3,
         linesCount: config.linesCount ?? 1,
-        behindSubject: config.behindSubject ?? false
+        behindSubject: config.behindSubject ?? false,
+        effects: config.effects || {
+            dropShadow: {
+                enabled: config.hasDropShadow ?? fallback.effects.dropShadow.enabled,
+                color: config.dropShadowColor || fallback.effects.dropShadow.color,
+                x: config.dropShadowX ?? fallback.effects.dropShadow.x,
+                y: config.dropShadowY ?? fallback.effects.dropShadow.y,
+                blur: config.dropShadowBlur ?? fallback.effects.dropShadow.blur
+            },
+            stroke: {
+                enabled: config.hasTextStroke ?? fallback.effects.stroke.enabled,
+                color: config.strokeColor || fallback.effects.stroke.color,
+                width: config.strokeWidth ?? fallback.effects.stroke.width
+            },
+            backgroundBox: {
+                enabled: config.hasBackground ?? fallback.effects.backgroundBox.enabled,
+                color: config.backgroundColor || fallback.effects.backgroundBox.color,
+                radius: config.borderRadius ?? fallback.effects.backgroundBox.radius,
+                paddingX: config.backgroundWidthPad ?? fallback.effects.backgroundBox.paddingX,
+                paddingY: config.backgroundHeightPad ?? fallback.effects.backgroundBox.paddingY,
+                shadow: config.backgroundShadow ?? false
+            }
+        }
     };
 }
-function calculateCaptionLayout(words = [], currentTime, config) {
-    if (!words || words.length === 0) {
+/**
+ * Splits caption words into layout blocks based on strict word emphasis (ignoring speech playback time).
+ */ function calculateCaptionLayout(words = [], currentTime, config) {
+    if (!words || !Array.isArray(words) || words.length === 0) {
         return {
             isSplash: false,
             words: []
         };
     }
-    const activeWordIndex = words.findIndex((w)=>currentTime >= w.start && currentTime <= w.end || w.isEmphasized);
-    const targetIndex = activeWordIndex !== -1 ? activeWordIndex : 0;
+    // STRICT WORD EMPHASIS: Only find user-flagged keyword
+    const emphasizedIndex = words.findIndex((w)=>Boolean(w.isEmphasized));
+    const targetIndex = emphasizedIndex !== -1 ? emphasizedIndex : -1;
     const currentLayout = config.layoutMode || config.layout || "splash";
-    if (currentLayout === "splash") {
+    if (currentLayout === "splash" && targetIndex !== -1) {
         const topWords = words.slice(0, targetIndex);
         const splashWord = words[targetIndex] || null;
         const bottomWords = words.slice(targetIndex + 1);
@@ -18315,8 +18360,7 @@ const CaptionVideo = /*#__PURE__*/ react.memo(({ transcript = captions_namespace
                 src: (0,esm/* .staticFile */.dQ)(videoSrc || "test_video.mp4"),
                 style: {
                     width: "100%",
-                    height: "100%",
-                    objectFit: "cover"
+                    height: "100%"
                 }
             }),
             layoutData && /*#__PURE__*/ (0,jsx_runtime.jsx)("div", {
@@ -18444,7 +18488,6 @@ const CaptionVideo = /*#__PURE__*/ react.memo(({ transcript = captions_namespace
                                 WebkitTextStroke: strokeStyle,
                                 letterSpacing: `${cfg.letterSpacing}px`,
                                 opacity: !isHighlighted && cfg.emphasisMode === "spotlight" ? 0.7 : 1,
-                                transition: "color 0.05s ease-out, transform 0.05s ease-out",
                                 display: "inline-block",
                                 whiteSpace: "nowrap"
                             },
@@ -18462,8 +18505,15 @@ const CaptionVideo = /*#__PURE__*/ react.memo(({ transcript = captions_namespace
 
 
 
+const calculateMetadata = ({ props })=>{
+    var _props_transcript;
+    const words = ((_props_transcript = props.transcript) === null || _props_transcript === void 0 ? void 0 : _props_transcript.length) ? props.transcript : captions_namespaceObject;
+    const lastWord = words[words.length - 1];
+    return {
+        durationInFrames: Math.max(1, Math.ceil(((lastWord === null || lastWord === void 0 ? void 0 : lastWord.end) || 10) * 30) + 1)
+    };
+};
 const Root = ()=>{
-    // Automatically calculate the total video length from your last word
     const lastWord = captions_namespaceObject[captions_namespaceObject.length - 1];
     const totalFrames = Math.ceil(((lastWord === null || lastWord === void 0 ? void 0 : lastWord.end) || 10) * 30) + 30;
     return /*#__PURE__*/ (0,jsx_runtime.jsx)(jsx_runtime.Fragment, {
@@ -18473,7 +18523,8 @@ const Root = ()=>{
             durationInFrames: totalFrames,
             fps: 30,
             width: 1080,
-            height: 1920
+            height: 1920,
+            calculateMetadata: calculateMetadata
         })
     });
 };
@@ -35477,7 +35528,7 @@ __webpack_require__.ruid = "bundler=rspack@1.7.11";
 // Load entry module and return exports
 // This entry module is referenced by other modules so it can't be inlined
 __webpack_require__(6507);
-__webpack_require__(3032);
+__webpack_require__(7217);
 __webpack_require__(3610);
 var __webpack_exports__ = __webpack_require__(3482);
 })()

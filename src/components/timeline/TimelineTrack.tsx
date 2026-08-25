@@ -9,13 +9,11 @@ interface TimelineTrackProps {
   playheadTime: number;
   totalDuration: number;
   pixelsPerSecond: number;
-  viewMode: "LINE" | "WORD";
   snappingEnabled: boolean;
   waveformPeaks: number[];
   onToggleSnapping: () => void;
   onSelectLine: (id: string) => void;
   onUpdateLineTiming: (id: string, start: number, end: number) => void;
-  onSeek: (seconds: number) => void;
 }
 
 export const TimelineTrack: React.FC<TimelineTrackProps> = ({
@@ -24,13 +22,11 @@ export const TimelineTrack: React.FC<TimelineTrackProps> = ({
   playheadTime,
   totalDuration,
   pixelsPerSecond,
-  viewMode,
   snappingEnabled,
   waveformPeaks,
   onToggleSnapping,
   onSelectLine,
   onUpdateLineTiming,
-  onSeek,
 }) => {
   const { dragState, startDrag, onPointerMove, onPointerUp } = useTimelineDrag({
     pixelsPerSecond,

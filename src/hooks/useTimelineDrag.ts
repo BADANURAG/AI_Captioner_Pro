@@ -54,7 +54,9 @@ export function useTimelineDrag({
 
       try {
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      } catch {}
+      } catch (error) {
+        console.error("Unable to capture timeline pointer", error);
+      }
 
       dragRef.current = {
         startX: e.clientX,
@@ -155,7 +157,9 @@ export function useTimelineDrag({
 
       try {
         (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-      } catch {}
+      } catch (error) {
+        console.error("Unable to release timeline pointer", error);
+      }
 
       // Commit changes to persistent project state on drop
       if (

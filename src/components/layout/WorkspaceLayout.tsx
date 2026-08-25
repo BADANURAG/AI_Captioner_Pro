@@ -53,14 +53,18 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
     setSizes(updated);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    } catch {}
+    } catch (error) {
+      console.error("Unable to save workspace panel sizes", error);
+    }
   };
 
   const handlePointerDown = (type: "left" | "right" | "bottom", e: React.PointerEvent) => {
     e.preventDefault();
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    } catch {}
+    } catch (error) {
+      console.error("Unable to capture resize pointer", error);
+    }
     activeResizerRef.current = type;
   };
 
@@ -89,7 +93,9 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
     if (!activeResizerRef.current) return;
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {}
+    } catch (error) {
+      console.error("Unable to release resize pointer", error);
+    }
     activeResizerRef.current = null;
     saveSizes(sizes);
   }, [sizes]);
@@ -102,59 +108,48 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
         width: "100vw",
         height: "100vh",
         overflow: "hidden",
-        backgroundColor: "#0A0B0D",
+        backgroundColor: "var(--bg-app)",
         userSelect: "none",
-        color: "#F4F4F5",
+        color: "var(--text-primary)",
         fontFamily: "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
       }}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-      {/* ── Top Header Bar ── */}
-      <header style={{ height: "48px", width: "100%", borderBottom: "1px solid rgba(255, 255, 255, 0.08)", backgroundColor: "#141517", flexShrink: 0, zIndex: 30 }}>
+      <header style={{ height: "48px", width: "100%", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-panel)", flexShrink: 0, zIndex: 30 }}>
         {header}
       </header>
 
-      {/* ── Middle Split Columns ── */}
       <div style={{ flex: 1, display: "flex", overflow: "hidden", position: "relative" }}>
-        
-        {/* Left Panel */}
-        <aside style={{ width: `${sizes.leftWidth}px`, height: "100%", backgroundColor: "#141517", borderRight: "1px solid rgba(255, 255, 255, 0.08)", flexShrink: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <aside style={{ width: `${sizes.leftWidth}px`, height: "100%", backgroundColor: "var(--bg-panel)", borderRight: "1px solid var(--border-subtle)", flexShrink: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
           {leftPanel}
         </aside>
 
-        {/* Resizer Handle: Left */}
         <div
           style={{ width: "6px", height: "100%", cursor: "col-resize", zIndex: 20, flexShrink: 0, marginRight: "-6px" }}
           onPointerDown={(e) => handlePointerDown("left", e)}
         />
 
-        {/* Center Canvas Stage */}
-        <main style={{ flex: 1, height: "100%", backgroundColor: "#08080A", position: "relative", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <main style={{ flex: 1, height: "100%", backgroundColor: "var(--bg-app)", position: "relative", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
           {centerStage}
         </main>
 
-        {/* Resizer Handle: Right */}
         <div
           style={{ width: "6px", height: "100%", cursor: "col-resize", zIndex: 20, flexShrink: 0, marginLeft: "-6px" }}
           onPointerDown={(e) => handlePointerDown("right", e)}
         />
 
-        {/* Right Inspector Panel */}
-        <aside style={{ width: `${sizes.rightWidth}px`, height: "100%", backgroundColor: "#141517", borderLeft: "1px solid rgba(255, 255, 255, 0.08)", flexShrink: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <aside style={{ width: `${sizes.rightWidth}px`, height: "100%", backgroundColor: "var(--bg-panel)", borderLeft: "1px solid var(--border-subtle)", flexShrink: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
           {rightPanel}
         </aside>
-
       </div>
 
-      {/* Resizer Handle: Bottom */}
       <div
         style={{ height: "6px", width: "100%", cursor: "row-resize", zIndex: 30, flexShrink: 0 }}
         onPointerDown={(e) => handlePointerDown("bottom", e)}
       />
 
-      {/* ── Bottom Timeline ── */}
-      <footer style={{ height: `${sizes.timelineHeight}px`, width: "100%", backgroundColor: "#0E0F12", flexShrink: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+      <footer style={{ height: `${sizes.timelineHeight}px`, width: "100%", backgroundColor: "var(--bg-panel)", flexShrink: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
         {timeline}
       </footer>
     </div>

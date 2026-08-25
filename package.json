@@ -8,8 +8,10 @@
   "dependencies": {
     "@remotion/cli": "4.0.513",
     "@remotion/tailwind-v4": "4.0.513",
+    "comlink": "^4.4.2",
     "cors": "^2.8.6",
     "express": "^5.2.1",
+    "lucide-react": "^1.33.0",
     "multer": "^2.2.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
@@ -22,7 +24,7 @@
     "@types/react-dom": "^19.2.4",
     "@types/web": "0.0.166",
     "@vitejs/plugin-react": "^6.1.0",
-    "eslint": "9.19.0",
+    "eslint": "^9.39.5",
     "prettier": "3.8.1",
     "typescript": "5.9.3",
     "vite": "^8.2.1"

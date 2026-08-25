@@ -1,35 +1,55 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { PlayerRef } from "@remotion/player";
-import { Project, CaptionLine, WordItem, StyleConfig } from "../types";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { Project, CaptionLine, WordItem, StyleConfig, VideoClipSegment } from "../types";
 import { defaultStyleConfig } from "../presets";
-import { generateWaveformPeaks } from "../services/audioWaveform";
 import { rechunkWordsIntoLines } from "../services/captionChunker";
+import { autoEmphasizeAllLines } from "../services/autoEmphasisEngine";
 import { uploadAndRegisterFont, restoreSavedFonts } from "../services/customFontManager";
 import { normalizeTemplateConfig, UniversalTemplateConfig } from "../services/subtitleEngine";
+import { recordManualWordCorrection } from "../services/dictionaryStore";
+import { extractVideoFrameThumbnail } from "../services/thumbnailGenerator";
+import { getCachedAudioPeaks } from "../services/audioCache";
+import { fetchOptimizedPeaks } from "../services/workerClient";
+import { useOptimizedVideoPlayer } from "../hooks/useOptimizedVideoPlayer";
 import { WorkspaceLayout } from "./layout/WorkspaceLayout";
 import { VideoCanvasStage, PreviewQuality } from "./canvas/VideoCanvasStage";
+import { VideoTrimStudioModal } from "./modals/VideoTrimStudioModal";
 import { TextAndEffectsPanel } from "./inspector/TextAndEffectsPanel";
 import { TemplatesTab } from "./inspector/TemplatesTab";
+import { TranscriptPanel } from "./transcript/TranscriptPanel";
 import { Timeline } from "./timeline/Timeline";
 import { CaptionTemplate } from "../data/templatesData";
 import defaultCaptions from "../captions.json";
 
-export default function EditorWorkspace({ project, onBack }: { project: Project; onBack: () => void; }) {
+export default function EditorWorkspace({
+  project,
+  transcriptionProgress,
+  onTranscriptionProgress,
+  onBack,
+}: {
+  project: Project;
+  transcriptionProgress: number;
+  onTranscriptionProgress: (progress: number) => void;
+  onBack: () => void;
+}) {
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [projectTitle, setProjectTitle] = useState(project?.title || "Untitled Project");
   
   const [transcript] = useState<WordItem[]>(() => {
-    if (project?.transcript && project.transcript.length > 0) return project.transcript;
-    return defaultCaptions && defaultCaptions.length > 0 ? defaultCaptions : [];
+    if (project?.transcript && Array.isArray(project.transcript) && project.transcript.length > 0) return project.transcript;
+    return Array.isArray(defaultCaptions) && defaultCaptions.length > 0 ? defaultCaptions : [];
   });
 
   const [lines, setLines] = useState<CaptionLine[]>(() => {
-    if (project?.lines && project.lines.length > 0) return project.lines;
-    const initialTranscript = project?.transcript && project.transcript.length > 0 ? project.transcript : defaultCaptions;
-    return rechunkWordsIntoLines(initialTranscript || [], {
-      maxWordsPerLine: project?.styleConfig?.wordsPerLine || 3,
-      minDurationSec: 0.6,
+    if (project?.lines && Array.isArray(project.lines) && project.lines.length > 0) {
+      return project.lines;
+    }
+    const initialTranscript = project?.transcript && Array.isArray(project.transcript) && project.transcript.length > 0 ? project.transcript : defaultCaptions;
+    const initialLines = rechunkWordsIntoLines(Array.isArray(initialTranscript) ? initialTranscript : [], {
+      maxWordsPerLine: project?.styleConfig?.wordsPerLine || 4,
+      minDurationSec: 0.8,
       gapThresholdFrames: 15,
     });
+    return autoEmphasizeAllLines(initialLines);
   });
 
   const [styleConfig, setStyleConfig] = useState<StyleConfig>(() => ({
@@ -49,42 +69,112 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
   
   const [activeRightTab, setActiveRightTab] = useState<"templates" | "text">("templates");
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "16:9" | "1:1" | "4:5">("9:16");
+  const [viewMode, setViewMode] = useState<"LINE" | "WORD">("LINE");
   const [showGrid, setShowGrid] = useState(false);
-  const [quality, setQuality] = useState<PreviewQuality>("source");
+  const [quality, setQuality] = useState<PreviewQuality>("1080p");
+  const [pixelsPerSecond, setPixelsPerSecond] = useState<number>(45);
 
+  // Modals State
+  const [isTrimStudioOpen, setIsTrimStudioOpen] = useState(false);
+  const [rendering, setRendering] = useState(false);
+
+  // Undo / Redo History Stack
   const [history, setHistory] = useState<StyleConfig[]>([styleConfig]);
   const [historyIdx, setHistoryIdx] = useState(0);
 
+  const [peaks, setPeaks] = useState<Float32Array | null>(null);
+  const [thumbnails, setThumbnails] = useState<string[]>([]);
   const [snappingEnabled, setSnappingEnabled] = useState(true);
-  const [currentFrame, setCurrentFrame] = useState(0);
-  const [pixelsPerSecond, setPixelsPerSecond] = useState(50);
-  const [rendering, setRendering] = useState(false);
-  const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
+  const [videoClips, setVideoClips] = useState<VideoClipSegment[]>([]);
 
-  const [isRightDraggingCaption, setIsRightDraggingCaption] = useState(false);
+  useEffect(() => {
+    if (transcriptionProgress < 50 || transcriptionProgress >= 100) return;
+    const timer = window.setInterval(() => {
+      onTranscriptionProgress(Math.min(100, transcriptionProgress + 5));
+    }, 260);
+    return () => window.clearInterval(timer);
+  }, [transcriptionProgress, onTranscriptionProgress]);
 
-  const playerRef = useRef<PlayerRef>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const nativeVideoRef = useRef<HTMLVideoElement>(null);
+  const hasMountedProjectRef = useRef(false);
 
-  const lastWord = transcript[transcript.length - 1];
-  const totalFrames = Math.max(Math.ceil((lastWord?.end || 10) * 30) + 30, 90);
-  const totalSeconds = totalFrames / 30;
-  const currentSeconds = currentFrame / 30;
+  // ── HOOK UP ZERO-RE-RENDER VIDEO ENGINE ──
+  const {
+    videoRef,
+    playheadRef,
+    timecodeRef,
+    isPlaying,
+    duration,
+    setDuration,
+    activeLineId,
+    togglePlay,
+    seekTo,
+  } = useOptimizedVideoPlayer({ lines, pixelsPerSecond });
+
+  // Theme Initializer
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("captik_theme", next);
+  };
+
+  useEffect(() => {
+    const saved = (localStorage.getItem("captik_theme") as "dark" | "light") || "dark";
+    setTheme(saved);
+    document.documentElement.setAttribute("data-theme", saved);
+  }, []);
 
   useEffect(() => {
     restoreSavedFonts();
   }, []);
 
   useEffect(() => {
-    const videoUrl = project?.videoFileName ? `/public/${project.videoFileName}` : "/test_video.mp4";
-    generateWaveformPeaks(videoUrl, 600).then(setWaveformPeaks);
+    if (duration > 0 && videoClips.length === 0) {
+      setVideoClips([{ id: "clip-main-1", name: projectTitle || "Raw Footage", start: 0, end: duration, thumbnailUrl: thumbnails[0] || "" }]);
+    }
+  }, [duration, projectTitle, thumbnails, videoClips.length]);
+
+  const videoSourcePath = useMemo(() => {
+    const raw = project?.videoFileName || "test_video.mp4";
+    return raw.startsWith("/") ? raw : `/${raw}`;
   }, [project?.videoFileName]);
+
+  // Extract Cached Audio Peaks and Video Frame Thumbnails
+  useEffect(() => {
+    let cancelled = false;
+    fetchOptimizedPeaks(videoSourcePath, 800)
+      .catch(() => getCachedAudioPeaks(videoSourcePath, 800))
+      .then((p) => { if (!cancelled) setPeaks(p); });
+    
+    Promise.all(
+      Array.from({ length: 10 }).map((_, i) =>
+        extractVideoFrameThumbnail(videoSourcePath, (i / 10) * duration)
+      )
+    ).then((thumbs) => { if (!cancelled) setThumbnails(thumbs.filter(Boolean)); });
+    return () => { cancelled = true; };
+  }, [videoSourcePath, duration]);
 
   const pushHistory = (newConfig: StyleConfig) => {
     const sliced = history.slice(0, historyIdx + 1);
     setHistory([...sliced, newConfig]);
     setHistoryIdx(sliced.length);
+  };
+
+  const handleUndo = () => {
+    if (historyIdx > 0) {
+      const prev = history[historyIdx - 1];
+      setHistoryIdx(historyIdx - 1);
+      setStyleConfig(prev);
+    }
+  };
+
+  const handleRedo = () => {
+    if (historyIdx < history.length - 1) {
+      const next = history[historyIdx + 1];
+      setHistoryIdx(historyIdx + 1);
+      setStyleConfig(next);
+    }
   };
 
   const updateStyleConfig = (updated: Partial<StyleConfig>) => {
@@ -93,15 +183,20 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
     pushHistory(merged);
   };
 
+  // Auto-Save Project
   useEffect(() => {
     if (!project?.id) return;
+    if (!hasMountedProjectRef.current) {
+      hasMountedProjectRef.current = true;
+      return;
+    }
     const saved = localStorage.getItem("captik_projects");
     if (saved) {
       try {
         const list: Project[] = JSON.parse(saved);
-        const idx = list.findIndex((p) => p.id === project.id);
+        const idx = list.findIndex((p) => p && p.id === project.id);
         if (idx !== -1) {
-          list[idx] = { ...list[idx], title: projectTitle, transcript, lines, styleConfig };
+          list[idx] = { ...list[idx], title: projectTitle, transcript, lines, styleConfig, updatedAt: new Date().toISOString() };
           localStorage.setItem("captik_projects", JSON.stringify(list));
         }
       } catch (e) { console.error(e); }
@@ -109,65 +204,15 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
   }, [projectTitle, transcript, lines, styleConfig, project?.id]);
 
   useEffect(() => {
-    const { current } = playerRef;
-    if (!current) return;
-    const onFrameUpdate = (e: any) => setCurrentFrame(e.detail.frame);
-    const onPlay = () => {};
-    const onPause = () => {};
-    current.addEventListener("frameupdate", onFrameUpdate);
-    current.addEventListener("play", onPlay);
-    current.addEventListener("pause", onPause);
-    return () => {
-      current.removeEventListener("frameupdate", onFrameUpdate);
-      current.removeEventListener("play", onPlay);
-      current.removeEventListener("pause", onPause);
-    };
-  }, []);
-
-  useEffect(() => {
     const handleContextMenu = (e: MouseEvent) => e.preventDefault();
     window.addEventListener("contextmenu", handleContextMenu);
     return () => window.removeEventListener("contextmenu", handleContextMenu);
   }, []);
 
-  const seekToSeconds = useCallback((sec: number) => {
-    if (!playerRef.current) return;
-    const frame = Math.max(0, Math.min(totalFrames - 1, Math.round(sec * 30)));
-    playerRef.current.seekTo(frame);
-    setCurrentFrame(frame);
-  }, [totalFrames]);
-
-  const handleStageMouseDown = (e: React.MouseEvent) => {
-    if (e.button === 2) {
-      e.preventDefault();
-      setIsRightDraggingCaption(true);
-    }
-  };
-
-  useEffect(() => {
-    if (!isRightDraggingCaption) return;
-    const onMouseMove = (e: MouseEvent) => {
-      if (!stageRef.current) return;
-      const rect = stageRef.current.getBoundingClientRect();
-      const x = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
-      const y = Math.max(10, Math.min(90, ((e.clientY - rect.top) / rect.height) * 100));
-      updateStyleConfig({ positionX: Math.round(x), positionY: Math.round(y) });
-    };
-
-    const onMouseUp = () => setIsRightDraggingCaption(false);
-
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-    return () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-    };
-  }, [isRightDraggingCaption]);
-
   const handleUpdateLineTiming = useCallback((id: string, newStart: number, newEnd: number) => {
     setLines((prevLines) =>
       prevLines.map((line) => {
-        if (line.id !== id) return line;
+        if (!line || line.id !== id) return line;
 
         const origDuration = Math.max(0.01, line.end - line.start);
         const newDuration = Math.max(0.01, newEnd - newStart);
@@ -184,13 +229,59 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
     );
   }, []);
 
-  const handleRechunk = () => {
+  const handleRechunkCaptions = (maxWords: number, minDuration: number, gapFrames: number) => {
     const newLines = rechunkWordsIntoLines(transcript, {
-      maxWordsPerLine: 3,
-      minDurationSec: 0.6,
-      gapThresholdFrames: 15,
+      maxWordsPerLine: maxWords,
+      minDurationSec: minDuration,
+      gapThresholdFrames: gapFrames,
     });
-    setLines(newLines);
+    const emphasized = autoEmphasizeAllLines(newLines);
+    setLines(emphasized);
+  };
+
+  const handleAutoEmphasize = () => {
+    const emphasized = autoEmphasizeAllLines(lines);
+    setLines(emphasized);
+  };
+
+  const splitLineAtPlayhead = () => {
+    const curTime = videoRef.current?.currentTime || 0;
+    const activeLineIdx = lines.findIndex((l) => curTime >= l.start && curTime <= l.end);
+    if (activeLineIdx === -1) return;
+    const targetLine = lines[activeLineIdx];
+    if (!targetLine || !targetLine.words || targetLine.words.length <= 1) return;
+
+    const splitWordIdx = targetLine.words.findIndex((w) => curTime <= w.end);
+    if (splitWordIdx <= 0 || splitWordIdx >= targetLine.words.length) return;
+
+    const firstHalf = targetLine.words.slice(0, splitWordIdx);
+    const secondHalf = targetLine.words.slice(splitWordIdx);
+
+    const firstLine: CaptionLine = { id: `l-${Date.now()}-1`, start: firstHalf[0].start, end: firstHalf[firstHalf.length - 1].end, words: firstHalf };
+    const secondLine: CaptionLine = { id: `l-${Date.now()}-2`, start: secondHalf[0].start, end: secondHalf[secondHalf.length - 1].end, words: secondHalf };
+
+    const updated = [...lines];
+    updated.splice(activeLineIdx, 1, firstLine, secondLine);
+    setLines(updated);
+  };
+
+  const addLineAtPlayhead = () => {
+    const curTime = videoRef.current?.currentTime || 0;
+    const newLine: CaptionLine = {
+      id: `l-${Date.now()}`,
+      start: Number(curTime.toFixed(2)),
+      end: Number((curTime + 1.5).toFixed(2)),
+      words: [{ id: `w-${Date.now()}`, word: "New Caption", start: Number(curTime.toFixed(2)), end: Number((curTime + 1.5).toFixed(2)) }],
+    };
+    setLines([...lines, newLine].sort((a, b) => a.start - b.start));
+  };
+
+  const deleteActiveLine = () => {
+    const curTime = videoRef.current?.currentTime || 0;
+    const activeLineIdx = lines.findIndex((l) => curTime >= l.start && curTime <= l.end);
+    if (activeLineIdx !== -1) {
+      setLines(lines.filter((_, i) => i !== activeLineIdx));
+    }
   };
 
   const mergeLineWithNext = (idx: number) => {
@@ -208,22 +299,61 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
     setLines(updated);
   };
 
-  const deleteLine = (idx: number) => {
-    setLines(lines.filter((_, i) => i !== idx));
+  const mergeLineWithAbove = (idx: number) => {
+    if (idx <= 0) return;
+    const prev = lines[idx - 1];
+    const current = lines[idx];
+    const merged: CaptionLine = {
+      id: `l-${Date.now()}-merged-above`,
+      start: prev.start,
+      end: current.end,
+      words: [...(prev.words || []), ...(current.words || [])],
+    };
+    const updated = [...lines];
+    updated.splice(idx - 1, 2, merged);
+    setLines(updated);
+  };
+
+  const toggleWordEmphasis = (lineId: string, wordId: string) => {
+    setLines(prevLines => prevLines.map(line => {
+      if (line.id !== lineId) return line;
+      return {
+        ...line,
+        words: (line.words || []).map(w => w.id === wordId ? { ...w, isEmphasized: !w.isEmphasized } : w)
+      };
+    }));
+  };
+
+  const splitAtWord = (lineId: string, wordId: string) => {
+    const lineIdx = lines.findIndex(l => l.id === lineId);
+    if (lineIdx === -1) return;
+    const line = lines[lineIdx];
+    const wIdx = (line.words || []).findIndex(w => w.id === wordId);
+    if (wIdx <= 0) return;
+
+    const firstHalf = line.words.slice(0, wIdx);
+    const secondHalf = line.words.slice(wIdx);
+
+    const line1: CaptionLine = { id: `l-${Date.now()}-1`, start: firstHalf[0].start, end: firstHalf[firstHalf.length - 1].end, words: firstHalf };
+    const line2: CaptionLine = { id: `l-${Date.now()}-2`, start: secondHalf[0].start, end: secondHalf[secondHalf.length - 1].end, words: secondHalf };
+
+    const updated = [...lines];
+    updated.splice(lineIdx, 1, line1, line2);
+    setLines(updated);
   };
 
   const handleCustomFontUpload = async (file: File) => {
     try {
       const fontName = await uploadAndRegisterFont(file);
       updateStyleConfig({ fontFamily: fontName });
-    } catch (err: any) {
-      alert(err.message || "Failed to load font.");
+    } catch (error: unknown) {
+      alert(error instanceof Error ? error.message : "Failed to load font.");
     }
   };
 
   const handleApplyTemplate = (template: CaptionTemplate) => {
     setActiveTemplateId(template.id);
-    updateStyleConfig(template.config);
+    updateStyleConfig(template.config as Partial<StyleConfig>);
   };
 
   const handleSaveCustomPreset = (presetName: string) => {
@@ -254,7 +384,7 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
           exportTitle: projectTitle,
         }),
       });
-      const data = (await res.json()) as { success?: boolean };
+      const data = await res.json();
       if (data.success) window.open("http://localhost:5000/download", "_blank");
     } catch {
       alert("Render failed. Ensure server.js is running.");
@@ -263,34 +393,59 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
     }
   };
 
-  const activeLine = useMemo(() => {
-    return lines.find((l) => currentSeconds >= l.start && currentSeconds <= l.end) || null;
-  }, [lines, currentSeconds]);
+  const currentActiveLine = useMemo(() => {
+    return lines.find((l) => l && l.id === activeLineId) || null;
+  }, [lines, activeLineId]);
 
   const normalizedConfig: UniversalTemplateConfig = useMemo(() => {
     return normalizeTemplateConfig(styleConfig);
   }, [styleConfig]);
 
   return (
-    <WorkspaceLayout
+    <>
+      {transcriptionProgress >= 50 && transcriptionProgress < 100 && (
+        <div style={{ position: "fixed", top: 12, left: "50%", transform: "translateX(-50%)", width: "min(360px, calc(100vw - 32px))", zIndex: 100, padding: "8px 10px", border: "1px solid var(--border-default)", borderRadius: "6px", background: "var(--bg-panel)", boxShadow: "0 8px 24px rgba(0,0,0,0.35)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "5px", color: "var(--text-secondary)", fontSize: "10px", fontFamily: "monospace" }}>
+            <span>Finalizing captions in editor</span>
+            <span style={{ color: "var(--accent-amber)", fontWeight: 700 }}>{transcriptionProgress}%</span>
+          </div>
+          <div style={{ height: "5px", overflow: "hidden", borderRadius: "3px", background: "var(--bg-surface)" }}>
+            <div style={{ width: `${transcriptionProgress}%`, height: "100%", background: "var(--accent-amber)" }} />
+          </div>
+        </div>
+      )}
+      <WorkspaceLayout
       header={
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: "100%", padding: "0 16px", backgroundColor: "#141517" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: "100%", padding: "0 16px", backgroundColor: "var(--bg-panel)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <button onClick={onBack} style={{ background: "#1C1D21", color: "#F4F4F5", border: "1px solid rgba(255, 255, 255, 0.08)", padding: "5px 10px", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: "600", display: "flex", alignItems: "center", gap: "6px" }}>
+            <button onClick={onBack} style={{ background: "var(--bg-surface)", color: "var(--text-secondary)", border: "1px solid var(--border-default)", padding: "5px 10px", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: "600", display: "flex", alignItems: "center", gap: "6px" }}>
               ← Hub
             </button>
-            <input value={projectTitle} onChange={(e) => setProjectTitle(e.target.value)} style={{ background: "transparent", border: "none", color: "#F4F4F5", fontSize: "13px", fontWeight: "700", outline: "none" }} />
+            <input value={projectTitle} onChange={(e) => setProjectTitle(e.target.value)} style={{ background: "transparent", border: "none", color: "var(--text-primary)", fontSize: "13px", fontWeight: "700", outline: "none" }} />
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <div style={{ display: "flex", gap: "2px", background: "#0C0D0E", padding: "2px", borderRadius: "6px", border: "1px solid rgba(255, 255, 255, 0.06)" }}>
+            {/* Preview Quality Selector */}
+            <select
+              value={quality}
+              onChange={(e) => setQuality(e.target.value as PreviewQuality)}
+              style={{ backgroundColor: "var(--bg-surface)", border: "1px solid var(--border-default)", color: "var(--text-primary)", padding: "4px 8px", borderRadius: "6px", fontSize: "11px", fontFamily: "monospace", outline: "none", cursor: "pointer" }}
+            >
+              <option value="source">Source (Native)</option>
+              <option value="1080p">1080p</option>
+              <option value="720p">720p</option>
+              <option value="480p">480p Potato</option>
+            </select>
+
+            {/* Aspect Ratio Switcher */}
+            <div style={{ display: "flex", gap: "2px", background: "var(--bg-app)", padding: "2px", borderRadius: "6px", border: "1px solid var(--border-default)" }}>
               {(["9:16", "16:9", "1:1", "4:5"] as const).map((ratio) => (
                 <button
                   key={ratio}
                   onClick={() => setAspectRatio(ratio)}
                   style={{
-                    background: aspectRatio === ratio ? "#F59E0B" : "transparent",
-                    color: aspectRatio === ratio ? "#000" : "#A1A1AA",
+                    background: aspectRatio === ratio ? "var(--accent-amber)" : "transparent",
+                    color: aspectRatio === ratio ? "#000" : "var(--text-muted)",
                     border: "none", padding: "3px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer",
                   }}
                 >
@@ -299,79 +454,88 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
               ))}
             </div>
 
-            <button onClick={() => setShowGrid(!showGrid)} style={{ background: showGrid ? "rgba(245, 158, 11, 0.15)" : "#1C1D21", color: showGrid ? "#F59E0B" : "#A1A1AA", border: "1px solid rgba(255, 255, 255, 0.08)", padding: "4px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: "600", cursor: "pointer" }}>
-              Grid
+            {/* Dark / Light Theme Toggle */}
+            <button
+              onClick={toggleTheme}
+              style={{ padding: "5px 8px", borderRadius: "6px", backgroundColor: "var(--bg-surface)", border: "1px solid var(--border-default)", color: "var(--text-secondary)", cursor: "pointer" }}
+              title={`Switch to ${theme === "dark" ? "Light" : "Dark"} Mode`}
+            >
+              {theme === "dark" ? "☀️" : "🌙"}
             </button>
           </div>
 
-          <button onClick={handleExport} disabled={rendering} style={{ background: "#F59E0B", color: "#000", border: "none", padding: "6px 16px", borderRadius: "6px", fontWeight: "700", cursor: "pointer", fontSize: "12px" }}>
+          <button onClick={handleExport} disabled={rendering} style={{ background: "var(--accent-amber)", color: "#000", border: "none", padding: "6px 16px", borderRadius: "6px", fontWeight: "700", cursor: "pointer", fontSize: "12px" }}>
             {rendering ? "Rendering..." : "Export Video"}
           </button>
         </div>
       }
       leftPanel={
-        <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: "12px", height: "100%", overflowY: "auto" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "11px", fontWeight: "800", color: "#71717A", letterSpacing: "0.5px" }}>TRANSCRIPT ({lines.length} LINES)</span>
-            <button onClick={handleRechunk} style={{ background: "#1C1D21", border: "1px solid rgba(255,255,255,0.08)", color: "#A1A1AA", padding: "3px 6px", borderRadius: "4px", cursor: "pointer", fontSize: "10px" }}>
-              Re-chunk
-            </button>
-          </div>
+        <TranscriptPanel
+          lines={lines}
+          activeLineId={activeLineId}
+          onSelectLine={(id) => {
+            const target = lines.find((l) => l && l.id === id);
+            if (target) seekTo(target.start);
+          }}
+          onUpdateLineText={(lineId, newText) => {
+            setLines(prev => prev.map(l => {
+              if (l.id !== lineId) return l;
+              
+              const origFirstWord = l.words[0]?.word || "";
+              const newFirstWord = newText.split(" ")[0] || "";
+              if (origFirstWord && newFirstWord) {
+                recordManualWordCorrection(origFirstWord, newFirstWord);
+              }
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {lines.map((line, lIdx) => {
-              const isLineActive = currentSeconds >= line.start && currentSeconds <= line.end;
-              return (
-                <div key={line.id || lIdx} onClick={() => seekToSeconds(line.start)} style={{ background: isLineActive ? "#1C1D21" : "#141517", border: isLineActive ? "1px solid #F59E0B" : "1px solid rgba(255,255,255,0.06)", borderRadius: "6px", padding: "8px", cursor: "pointer" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "9px", color: "#71717A", marginBottom: "6px" }}>
-                    <span>Line {lIdx + 1} ({line.start.toFixed(1)}s - {line.end.toFixed(1)}s)</span>
-                    <div style={{ display: "flex", gap: "4px" }}>
-                      <button onClick={(e) => { e.stopPropagation(); mergeLineWithNext(lIdx); }} style={{ background: "transparent", border: "none", color: "#A1A1AA", cursor: "pointer", fontSize: "9px" }}>Merge ↓</button>
-                      <button onClick={(e) => { e.stopPropagation(); deleteLine(lIdx); }} style={{ background: "transparent", border: "none", color: "#EF4444", cursor: "pointer", fontSize: "9px" }}>✕</button>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                    {(line.words || []).map((w, wIdx) => (
-                      <input
-                        key={wIdx}
-                        value={w.word || w.text || ""}
-                        onChange={(e) => {
-                          const updatedWords = [...line.words];
-                          updatedWords[wIdx].word = e.target.value;
-                          const updatedLines = [...lines];
-                          updatedLines[lIdx].words = updatedWords;
-                          setLines(updatedLines);
-                        }}
-                        style={{ background: "#0C0D0E", border: "1px solid rgba(255,255,255,0.08)", color: "#F4F4F5", fontSize: "11px", borderRadius: "4px", padding: "2px 6px", width: `${Math.max((w.word || w.text || "").length * 8 + 12, 28)}px`, textAlign: "center" }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+              const words = newText.split(" ").map((w, idx) => ({
+                id: l.words[idx]?.id || `w-${idx}`,
+                word: w,
+                text: w,
+                start: l.words[idx]?.start || l.start,
+                end: l.words[idx]?.end || l.end,
+              }));
+              return { ...l, words };
+            }));
+          }}
+          onToggleWordEmphasis={toggleWordEmphasis}
+          onSplitAtWord={splitAtWord}
+          onMergeWithBelow={mergeLineWithNext}
+          onMergeWithAbove={mergeLineWithAbove}
+          onRechunkCaptions={handleRechunkCaptions}
+          onAutoEmphasize={handleAutoEmphasize}
+          canUndo={historyIdx > 0}
+          canRedo={historyIdx < history.length - 1}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+        />
       }
       centerStage={
         <VideoCanvasStage
-          videoUrl={project?.videoFileName ? `/public/${project.videoFileName}` : "/test_video.mp4"}
-          videoRef={nativeVideoRef}
-          activeLine={activeLine}
-          currentTime={currentSeconds}
+          videoUrl={videoSourcePath}
+          videoRef={videoRef}
+          activeLine={currentActiveLine}
+          currentTime={videoRef.current?.currentTime || 0}
+          duration={duration}
+          isPlaying={isPlaying}
           config={normalizedConfig}
           showGrid={showGrid}
           aspectRatio={aspectRatio}
           quality={quality}
+          onTogglePlay={togglePlay}
+          onSeek={seekTo}
+          onToggleGrid={() => setShowGrid(!showGrid)}
+          onOpenTrimStudio={() => setIsTrimStudioOpen(true)}
           onQualityChange={setQuality}
-          onMouseDownStage={handleStageMouseDown}
           stageRef={stageRef}
+          onLoadedMetadata={(d) => setDuration(d)}
+          onEnded={() => togglePlay()}
         />
       }
       rightPanel={
         <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-            <button onClick={() => setActiveRightTab("templates")} style={{ flex: 1, padding: "10px", background: activeRightTab === "templates" ? "#1C1D21" : "transparent", color: activeRightTab === "templates" ? "#F59E0B" : "#A1A1AA", border: "none", borderBottom: activeRightTab === "templates" ? "2px solid #F59E0B" : "none", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>Templates</button>
-            <button onClick={() => setActiveRightTab("text")} style={{ flex: 1, padding: "10px", background: activeRightTab === "text" ? "#1C1D21" : "transparent", color: activeRightTab === "text" ? "#F59E0B" : "#A1A1AA", border: "none", borderBottom: activeRightTab === "text" ? "2px solid #F59E0B" : "none", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>Text & Effects</button>
+          <div style={{ display: "flex", borderBottom: "1px solid var(--border-subtle)" }}>
+            <button onClick={() => setActiveRightTab("templates")} style={{ flex: 1, padding: "10px", background: activeRightTab === "templates" ? "var(--bg-surface)" : "transparent", color: activeRightTab === "templates" ? "var(--accent-amber)" : "var(--text-secondary)", border: "none", borderBottom: activeRightTab === "templates" ? "2px solid var(--accent-amber)" : "none", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>Templates</button>
+            <button onClick={() => setActiveRightTab("text")} style={{ flex: 1, padding: "10px", background: activeRightTab === "text" ? "var(--bg-surface)" : "transparent", color: activeRightTab === "text" ? "var(--accent-amber)" : "var(--text-secondary)", border: "none", borderBottom: activeRightTab === "text" ? "2px solid var(--accent-amber)" : "none", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>Text & Effects</button>
           </div>
 
           <div style={{ flex: 1, overflowY: "auto" }}>
@@ -380,7 +544,7 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
                 activeTemplateId={activeTemplateId}
                 currentConfig={normalizedConfig}
                 onApplyTemplate={handleApplyTemplate}
-                onUpdateActiveConfig={(updated: Partial<StyleConfig>) => updateStyleConfig(updated)}
+                onUpdateActiveConfig={(updated) => updateStyleConfig(updated)}
                 onRemoveStyle={() => updateStyleConfig({ ...defaultStyleConfig })}
                 onSaveCustomPreset={handleSaveCustomPreset}
                 customPresets={customPresets}
@@ -388,7 +552,7 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
             ) : (
               <TextAndEffectsPanel
                 config={normalizedConfig}
-                onChange={(updated: Partial<StyleConfig>) => updateStyleConfig(updated)}
+                onChange={(updated) => updateStyleConfig(updated)}
                 onUploadCustomFont={handleCustomFontUpload}
               />
             )}
@@ -399,22 +563,49 @@ export default function EditorWorkspace({ project, onBack }: { project: Project;
         <Timeline
           lines={lines}
           transcript={transcript}
-          playheadTime={currentSeconds}
-          totalDuration={totalSeconds}
+          videoClips={videoClips}
+          peaks={peaks}
+          playheadTime={videoRef.current?.currentTime || 0}
+          totalDuration={duration}
           pixelsPerSecond={pixelsPerSecond}
-          viewMode={"LINE"}
+          viewMode={viewMode}
           snappingEnabled={snappingEnabled}
-          waveformPeaks={waveformPeaks}
+          isLightMode={theme === "light"}
+          canUndo={historyIdx > 0}
+          canRedo={historyIdx < history.length - 1}
+          isPlaying={isPlaying}
+          playheadRef={playheadRef}
+          timecodeRef={timecodeRef}
+          onTogglePlay={togglePlay}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onDeleteSelected={deleteActiveLine}
           onToggleSnapping={() => setSnappingEnabled(!snappingEnabled)}
-          onSeek={seekToSeconds}
+          onToggleTrackMode={setViewMode}
+          onSeek={seekTo}
           onSelectCaption={(id) => {
-            const target = lines.find((l) => l.id === id);
-            if (target) seekToSeconds(target.start);
+            const target = lines.find((l) => l && l.id === id);
+            if (target) seekTo(target.start);
           }}
           onUpdateCaptionTiming={handleUpdateLineTiming}
           onZoomChange={setPixelsPerSecond}
+          onSplitAtPlayhead={splitLineAtPlayhead}
+          onAddLineAtPlayhead={addLineAtPlayhead}
         />
       }
-    />
+      />
+      <VideoTrimStudioModal
+        isOpen={isTrimStudioOpen}
+        videoDuration={duration}
+        thumbnails={thumbnails}
+        existingCaptions={lines}
+        clips={videoClips}
+        onClose={() => setIsTrimStudioOpen(false)}
+        onSaveTrimmedVideo={(updatedClips, updatedCaptions) => {
+          setVideoClips(updatedClips);
+          setLines(updatedCaptions);
+        }}
+      />
+    </>
   );
 }

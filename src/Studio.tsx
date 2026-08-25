@@ -42,7 +42,7 @@ export default function Studio() {
         setTranscript(data.transcript);
         setStatusText("Transcription complete!");
       }
-    } catch (err) {
+    } catch {
       alert("Failed to transcribe video. Make sure server.js is running!");
     } finally {
       setLoading(false);
@@ -64,7 +64,7 @@ export default function Studio() {
       if (data.success) {
         window.open("http://localhost:5000/download", "_blank");
       }
-    } catch (err) {
+    } catch {
       alert("Rendering failed.");
     } finally {
       setRendering(false);

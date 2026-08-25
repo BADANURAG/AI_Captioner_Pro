@@ -1,140 +1,219 @@
-import React, { useRef, useState, useCallback, useMemo } from "react";
+import React, { useRef, useState, useCallback, useMemo, useEffect } from "react";
 import { useTimelineDrag } from "../../hooks/useTimelineDrag";
 import { buildSnapTargets } from "../../services/snapEngine";
-import { CaptionLine, WordItem } from "../../types";
+import { CaptionLine, WordItem, VideoClipSegment } from "../../types";
 
 interface TimelineProps {
   lines: CaptionLine[];
   transcript: WordItem[];
+  videoClips?: VideoClipSegment[];
+  peaks: Float32Array | null;
   playheadTime: number;
   totalDuration: number;
   pixelsPerSecond: number;
   viewMode: "LINE" | "WORD";
   snappingEnabled: boolean;
-  waveformPeaks: number[];
+  isLightMode?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  isPlaying?: boolean;
+  playheadRef?: React.RefObject<HTMLDivElement | null>;
+  timecodeRef?: React.RefObject<HTMLSpanElement | null>;
+  onTogglePlay?: () => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onDeleteSelected?: () => void;
   onToggleSnapping: () => void;
+  onToggleTrackMode?: (mode: "LINE" | "WORD") => void;
   onSeek: (time: number) => void;
   onSelectCaption: (id: string) => void;
   onUpdateCaptionTiming: (id: string, start: number, end: number) => void;
   onZoomChange?: (newPps: number) => void;
+  onOpenShiftModal?: () => void;
+  onSplitAtPlayhead?: () => void;
+  onAddLineAtPlayhead?: () => void;
 }
 
 export const Timeline: React.FC<TimelineProps> = ({
-  lines,
-  transcript,
-  playheadTime,
-  totalDuration,
-  pixelsPerSecond,
-  viewMode,
-  snappingEnabled,
-  waveformPeaks,
+  lines = [],
+  videoClips = [],
+  peaks,
+  playheadTime = 0,
+  totalDuration = 10,
+  pixelsPerSecond = 50,
+  viewMode = "LINE",
+  snappingEnabled = true,
+  isLightMode = false,
+  canUndo = false,
+  canRedo = false,
+  isPlaying = false,
+  playheadRef,
+  timecodeRef,
+  onTogglePlay,
+  onUndo,
+  onRedo,
+  onDeleteSelected,
   onToggleSnapping,
+  onToggleTrackMode,
   onSeek,
   onSelectCaption,
   onUpdateCaptionTiming,
   onZoomChange,
+  onOpenShiftModal,
+  onSplitAtPlayhead,
+  onAddLineAtPlayhead,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const isScrubbingRef = useRef<boolean>(false);
+  const waveformCanvasRef = useRef<HTMLCanvasElement>(null);
   const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
 
-  // ── 1. Caption Drag & Snap Hook ──
+  const safeDuration = Math.max(1, isNaN(totalDuration) ? 10 : totalDuration);
+  const safePps = Math.max(15, isNaN(pixelsPerSecond) ? 50 : pixelsPerSecond);
+
+  // ── 1. PLAYHEAD-ANCHORED ZOOM HELPER ──
+  const performAnchorZoom = useCallback(
+    (newPps: number) => {
+      const container = scrollContainerRef.current;
+      const clampedPps = Math.max(15, Math.min(350, Math.round(newPps)));
+
+      if (!container) {
+        onZoomChange?.(clampedPps);
+        return;
+      }
+
+      const playheadPxOld = playheadTime * safePps;
+      const offsetFromLeft = playheadPxOld - container.scrollLeft;
+
+      onZoomChange?.(clampedPps);
+
+      requestAnimationFrame(() => {
+        const playheadPxNew = playheadTime * clampedPps;
+        container.scrollLeft = Math.max(0, playheadPxNew - offsetFromLeft);
+      });
+    },
+    [playheadTime, safePps, onZoomChange]
+  );
+
+  // ── 2. NATIVE NON-PASSIVE ALT+WHEEL ZOOM ──
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        const zoomMultiplier = e.deltaY < 0 ? 1.15 : 0.87;
+        const targetPps = safePps * zoomMultiplier;
+        performAnchorZoom(targetPps);
+      } else {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          container.scrollLeft += e.deltaY;
+        }
+      }
+    };
+
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  }, [safePps, performAnchorZoom]);
+
+  // ── 3. STATIC WAVEFORM CANVAS DRAWING ──
+  useEffect(() => {
+    const canvas = waveformCanvasRef.current;
+    if (!canvas || !peaks) return;
+
+    const totalWidthPx = Math.max(1000, safeDuration * safePps);
+    canvas.width = totalWidthPx;
+    canvas.height = 36;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = isLightMode ? "#D97706" : "#F59E0B";
+
+    const barWidth = 2;
+    const barGap = 1.5;
+    const stepPx = barWidth + barGap;
+    const totalBars = Math.floor(totalWidthPx / stepPx);
+    const sampleStep = peaks.length / totalBars;
+
+    for (let i = 0; i < totalBars; i++) {
+      const idx = Math.floor(i * sampleStep);
+      const amp = peaks[idx] || 0;
+      const barHeight = Math.max(3, amp * 30);
+      const x = i * stepPx;
+      const y = (36 - barHeight) / 2;
+
+      ctx.beginPath();
+      ctx.roundRect(x, y, barWidth, barHeight, 1);
+      ctx.fill();
+    }
+  }, [peaks, safeDuration, safePps, isLightMode]);
+
+  // ── 4. CAPTION DRAGGING & SNAPPING ──
   const {
     dragState,
     startDrag,
     onPointerMove: onCaptionPointerMove,
     onPointerUp: onCaptionPointerUp,
   } = useTimelineDrag({
-    pixelsPerSecond,
-    maxDuration: totalDuration,
+    pixelsPerSecond: safePps,
+    maxDuration: safeDuration,
     snappingEnabled,
     onCommit: onUpdateCaptionTiming,
   });
 
   const snapTargets = useMemo(
-    () => buildSnapTargets(lines, dragState?.activeId || null, playheadTime),
+    () => buildSnapTargets(lines || [], dragState?.activeId || null, playheadTime),
     [lines, dragState?.activeId, playheadTime]
   );
 
-  // ── 2. Playhead Scrubbing Logic (PointerCapture based) ──
   const calculateTimeFromPointer = useCallback(
     (clientX: number): number => {
       if (!scrollContainerRef.current) return 0;
       const rect = scrollContainerRef.current.getBoundingClientRect();
       const scrollLeft = scrollContainerRef.current.scrollLeft;
       const offsetX = clientX - rect.left + scrollLeft;
-      const rawTime = offsetX / pixelsPerSecond;
-      return Math.max(0, Math.min(totalDuration, rawTime));
+      const rawTime = offsetX / safePps;
+      return Math.max(0, Math.min(safeDuration, rawTime));
     },
-    [pixelsPerSecond, totalDuration]
+    [safePps, safeDuration]
   );
 
-  const startScrubbing = useCallback(
+  // ── 5. GLOBAL PLAYHEAD SCRUBBING ──
+  const handleTimelinePointerDown = useCallback(
     (e: React.PointerEvent) => {
-      // Strictly left click only for playhead scrubbing
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
 
-      try {
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      } catch {}
-
-      isScrubbingRef.current = true;
       setIsScrubbing(true);
-
       const targetTime = calculateTimeFromPointer(e.clientX);
       onSeek(targetTime);
+
+      const handlePointerMove = (ev: PointerEvent) => {
+        const time = calculateTimeFromPointer(ev.clientX);
+        onSeek(time);
+      };
+
+      const handlePointerUp = () => {
+        setIsScrubbing(false);
+        window.removeEventListener("pointermove", handlePointerMove);
+        window.removeEventListener("pointerup", handlePointerUp);
+      };
+
+      window.addEventListener("pointermove", handlePointerMove);
+      window.addEventListener("pointerup", handlePointerUp);
     },
     [calculateTimeFromPointer, onSeek]
   );
 
-  const onScrubMove = useCallback(
-    (e: React.PointerEvent) => {
-      if (!isScrubbingRef.current) return;
-      const targetTime = calculateTimeFromPointer(e.clientX);
-      onSeek(targetTime);
-    },
-    [calculateTimeFromPointer, onSeek]
-  );
+  const timelineWidthPx = Math.max(1000, safeDuration * safePps);
 
-  const stopScrubbing = useCallback(
-    (e: React.PointerEvent) => {
-      if (!isScrubbingRef.current) return;
-      try {
-        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-      } catch {}
-      isScrubbingRef.current = false;
-      setIsScrubbing(false);
-    },
-    []
-  );
-
-  // ── 3. Combined Pointer Event Dispatcher ──
-  const handleGlobalPointerMove = (e: React.PointerEvent) => {
-    if (isScrubbingRef.current) {
-      onScrubMove(e);
-    } else if (dragState) {
-      onCaptionPointerMove(e);
-    }
-  };
-
-  const handleGlobalPointerUp = (e: React.PointerEvent) => {
-    if (isScrubbingRef.current) {
-      stopScrubbing(e);
-    }
-    if (dragState) {
-      onCaptionPointerUp(e);
-    }
-  };
-
-  const timelineWidthPx = Math.max(1000, totalDuration * pixelsPerSecond);
-
-  // ── 4. Generate Time Ruler Markers ──
   const timeMarkers = useMemo(() => {
     const markers: { time: number; label: string }[] = [];
-    const step = pixelsPerSecond < 40 ? 5 : pixelsPerSecond < 80 ? 2 : 1;
-    for (let t = 0; t <= totalDuration; t += step) {
+    const step = safePps < 40 ? 5 : safePps < 80 ? 2 : 1;
+    for (let t = 0; t <= safeDuration; t += step) {
       const mins = Math.floor(t / 60);
       const secs = Math.floor(t % 60);
       markers.push({
@@ -143,7 +222,7 @@ export const Timeline: React.FC<TimelineProps> = ({
       });
     }
     return markers;
-  }, [totalDuration, pixelsPerSecond]);
+  }, [safeDuration, safePps]);
 
   return (
     <div
@@ -153,80 +232,114 @@ export const Timeline: React.FC<TimelineProps> = ({
         width: "100%",
         height: "100%",
         userSelect: "none",
-        backgroundColor: "#0C0D0E",
-        borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+        backgroundColor: "var(--bg-app)",
+        borderTop: "1px solid var(--border-subtle)",
       }}
     >
-      {/* ── Sub-Toolbar: Snapping, Timecode, Zoom ── */}
+      {/* ── 1. SINGLE-ROW STREAMLINED TOOLBAR ── */}
       <div
         style={{
+          height: "38px",
+          backgroundColor: "var(--bg-panel)",
+          borderBottom: "1px solid var(--border-subtle)",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "4px 14px",
-          backgroundColor: "#141517",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+          padding: "0 14px",
           fontSize: "11px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        {/* Left: Transport & History */}
+        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+          <button onClick={() => onSeek(Math.max(0, playheadTime - 5))} style={{ background: "var(--bg-surface)", border: "1px solid var(--border-default)", color: "var(--text-secondary)", padding: "3px 6px", borderRadius: "4px", cursor: "pointer", fontSize: "10px" }} title="Skip Back 5s">
+            -5s
+          </button>
+          <button
+            onClick={onTogglePlay}
+            style={{
+              width: "28px",
+              height: "28px",
+              borderRadius: "50%",
+              backgroundColor: "var(--accent-amber)",
+              color: "#000",
+              border: "none",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontWeight: "900",
+              cursor: "pointer",
+            }}
+            title="Play / Pause (Spacebar)"
+          >
+            {isPlaying ? "❚❚" : "▶"}
+          </button>
+          <button onClick={() => onSeek(Math.min(safeDuration, playheadTime + 5))} style={{ background: "var(--bg-surface)", border: "1px solid var(--border-default)", color: "var(--text-secondary)", padding: "3px 6px", borderRadius: "4px", cursor: "pointer", fontSize: "10px" }} title="Skip Forward 5s">
+            +5s
+          </button>
+
+          <div style={{ width: "1px", height: "14px", backgroundColor: "var(--border-default)", margin: "0 4px" }} />
+
+          <button onClick={onUndo} disabled={!canUndo} style={{ background: "transparent", border: "none", color: canUndo ? "var(--text-primary)" : "var(--text-muted)", cursor: "pointer", fontSize: "12px" }} title="Undo (Ctrl+Z)">↺</button>
+          <button onClick={onRedo} disabled={!canRedo} style={{ background: "transparent", border: "none", color: canRedo ? "var(--text-primary)" : "var(--text-muted)", cursor: "pointer", fontSize: "12px" }} title="Redo (Ctrl+Shift+Z)">↻</button>
+          <button onClick={onDeleteSelected} style={{ background: "transparent", border: "none", color: "#EF4444", cursor: "pointer", fontSize: "12px" }} title="Delete Selected">✕</button>
+        </div>
+
+        {/* Center: Actions */}
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ display: "flex", background: "var(--bg-app)", padding: "2px", borderRadius: "4px", border: "1px solid var(--border-default)" }}>
+            <button onClick={() => onToggleTrackMode?.("WORD")} style={{ background: viewMode === "WORD" ? "var(--bg-surface)" : "transparent", color: viewMode === "WORD" ? "var(--accent-amber)" : "var(--text-muted)", border: "none", padding: "2px 6px", borderRadius: "3px", fontSize: "9px", fontWeight: "700" }}>WORD</button>
+            <button onClick={() => onToggleTrackMode?.("LINE")} style={{ background: viewMode === "LINE" ? "var(--bg-surface)" : "transparent", color: viewMode === "LINE" ? "var(--accent-amber)" : "var(--text-muted)", border: "none", padding: "2px 6px", borderRadius: "3px", fontSize: "9px", fontWeight: "700" }}>LINE</button>
+          </div>
+
+          <button onClick={onAddLineAtPlayhead} style={{ background: "var(--bg-surface)", border: "1px solid var(--border-default)", color: "var(--text-primary)", padding: "3px 8px", borderRadius: "4px", fontSize: "10px", fontWeight: "700", cursor: "pointer" }}>
+            + Line
+          </button>
+
+          <button onClick={onSplitAtPlayhead} style={{ background: "var(--bg-surface)", border: "1px solid var(--border-default)", color: "var(--accent-amber)", padding: "3px 8px", borderRadius: "4px", fontSize: "10px", fontWeight: "800", cursor: "pointer" }}>
+            ✂ Split
+          </button>
+
           <button
             onClick={onToggleSnapping}
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "6px",
+              gap: "4px",
               padding: "2px 8px",
               borderRadius: "4px",
               fontSize: "10px",
               fontWeight: "700",
-              border: snappingEnabled ? "1px solid rgba(245, 158, 11, 0.4)" : "1px solid rgba(255, 255, 255, 0.08)",
-              background: snappingEnabled ? "rgba(245, 158, 11, 0.12)" : "#1C1D21",
-              color: snappingEnabled ? "#F59E0B" : "#71717A",
+              border: snappingEnabled ? "1px solid rgba(245, 158, 11, 0.4)" : "1px solid var(--border-default)",
+              background: snappingEnabled ? "rgba(245, 158, 11, 0.12)" : "var(--bg-surface)",
+              color: snappingEnabled ? "var(--accent-amber)" : "var(--text-muted)",
               cursor: "pointer",
             }}
-            title="Magnetic Snapping (Hold Shift while dragging to invert)"
           >
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M6 3v7a6 6 0 0 0 12 0V3M6 3h4M14 3h4" />
-            </svg>
-            Magnet {snappingEnabled ? "ON" : "OFF"}
+            🧲 Snap {snappingEnabled ? "ON" : "OFF"}
           </button>
-          <span style={{ fontSize: "10px", color: "#52525B" }}>Hold Shift while dragging to invert</span>
+
+          <button onClick={onOpenShiftModal} style={{ background: "var(--bg-surface)", border: "1px solid var(--border-default)", color: "var(--accent-amber)", padding: "3px 8px", borderRadius: "4px", fontSize: "10px", fontWeight: "700", cursor: "pointer" }}>
+            ⏱ Shift ±50ms
+          </button>
         </div>
 
-        {/* Timecode Readout */}
-        <div style={{ fontFamily: "monospace", fontSize: "11px", color: "#F4F4F5", fontWeight: "700" }}>
-          <span style={{ color: "#F59E0B" }}>{formatTimecode(playheadTime)}</span>
-          <span style={{ color: "#52525B", margin: "0 4px" }}>/</span>
-          <span style={{ color: "#A1A1AA" }}>{formatTimecode(totalDuration)}</span>
-        </div>
-
-        {/* Zoom Controls */}
-        {onZoomChange && (
-          <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-            <button
-              onClick={() => onZoomChange(Math.max(20, pixelsPerSecond - 15))}
-              style={{ padding: "2px 6px", background: "#1C1D21", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "4px", color: "#A1A1AA", cursor: "pointer", fontSize: "10px" }}
-              title="Zoom Out"
-            >
-              -
-            </button>
-            <span style={{ fontSize: "10px", color: "#71717A", minWidth: "36px", textAlign: "center" }}>
-              {Math.round((pixelsPerSecond / 50) * 100)}%
-            </span>
-            <button
-              onClick={() => onZoomChange(Math.min(200, pixelsPerSecond + 15))}
-              style={{ padding: "2px 6px", background: "#1C1D21", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "4px", color: "#A1A1AA", cursor: "pointer", fontSize: "10px" }}
-              title="Zoom In"
-            >
-              +
-            </button>
+        {/* Right: Hardware Timecode & Zoom */}
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ fontFamily: "monospace", fontSize: "11px", color: "var(--text-primary)", fontWeight: "700" }}>
+            <span ref={timecodeRef} style={{ color: "var(--accent-amber)" }}>00:00.00</span>
+            <span style={{ color: "var(--text-muted)", margin: "0 4px" }}>/</span>
+            <span style={{ color: "var(--text-secondary)" }}>{formatTimecode(safeDuration)}</span>
           </div>
-        )}
+
+          <div style={{ display: "flex", alignItems: "center", gap: "2px" }}>
+            <button onClick={() => performAnchorZoom(safePps - 15)} style={{ padding: "2px 6px", background: "var(--bg-surface)", border: "1px solid var(--border-default)", borderRadius: "4px", color: "var(--text-secondary)", cursor: "pointer", fontSize: "10px" }}>-</button>
+            <span style={{ fontSize: "10px", color: "var(--text-muted)", minWidth: "32px", textAlign: "center" }}>{Math.round((safePps / 50) * 100)}%</span>
+            <button onClick={() => performAnchorZoom(safePps + 15)} style={{ padding: "2px 6px", background: "var(--bg-surface)", border: "1px solid var(--border-default)", borderRadius: "4px", color: "var(--text-secondary)", cursor: "pointer", fontSize: "10px" }}>+</button>
+          </div>
+        </div>
       </div>
 
-      {/* ── Scrollable Track Canvas ── */}
+      {/* ── 2. SCROLLABLE MULTI-TRACK CANVAS ── */}
       <div
         ref={scrollContainerRef}
         style={{
@@ -234,73 +347,62 @@ export const Timeline: React.FC<TimelineProps> = ({
           flex: 1,
           overflowX: "auto",
           overflowY: "hidden",
-          backgroundColor: "#0C0D0E",
+          backgroundColor: "var(--bg-app)",
         }}
-        onPointerMove={handleGlobalPointerMove}
-        onPointerUp={handleGlobalPointerUp}
+        onPointerMove={dragState ? onCaptionPointerMove : undefined}
+        onPointerUp={dragState ? onCaptionPointerUp : undefined}
       >
         <div style={{ width: `${timelineWidthPx}px`, height: "100%", position: "relative" }}>
           
-          {/* ── 1. TIME RULER (Click or drag to scrub playhead) ── */}
+          {/* Time Ruler */}
           <div
             style={{
               position: "absolute",
               top: 0,
               left: 0,
               right: 0,
-              height: "20px",
-              backgroundColor: "#141517",
-              borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+              height: "22px",
+              backgroundColor: "var(--bg-surface)",
+              borderBottom: "1px solid var(--border-subtle)",
               cursor: "ew-resize",
-              zIndex: 10,
+              zIndex: 30,
             }}
-            onPointerDown={startScrubbing}
+            onPointerDown={handleTimelinePointerDown}
           >
             {timeMarkers.map((m) => (
               <div
                 key={m.time}
                 style={{
                   position: "absolute",
-                  left: `${m.time * pixelsPerSecond}px`,
+                  left: `${m.time * safePps}px`,
                   top: 0,
                   bottom: 0,
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "flex-end",
                   pointerEvents: "none",
-                  borderLeft: "1px solid rgba(255, 255, 255, 0.08)",
+                  borderLeft: "1px solid var(--border-subtle)",
                   paddingLeft: "3px",
                 }}
               >
-                <span style={{ fontSize: "8px", fontFamily: "monospace", color: "#71717A", marginBottom: "2px" }}>
+                <span style={{ fontSize: "8px", fontFamily: "monospace", color: "var(--text-muted)", marginBottom: "2px" }}>
                   {m.label}
                 </span>
               </div>
             ))}
           </div>
 
-          {/* ── 2. TRACK BACKGROUND (Click empty space to seek) ── */}
-          <div
-            style={{
-              position: "absolute",
-              top: "20px",
-              bottom: 0,
-              left: 0,
-              right: 0,
-              cursor: "pointer",
-              zIndex: 0,
-            }}
-            onPointerDown={startScrubbing}
-          />
+          {/* Track Background Seeker */}
+          <div style={{ position: "absolute", top: "22px", bottom: 0, left: 0, right: 0, cursor: "pointer", zIndex: 0 }} onPointerDown={handleTimelinePointerDown} />
 
-          {/* ── 3. MAGNETIC SNAP CYAN GUIDE LINE ── */}
+          {/* Cyan Snap Line */}
           {dragState?.snapLineTime !== null && dragState?.snapLineTime !== undefined && (
             <div
               style={{
                 position: "absolute",
                 top: 0,
                 bottom: 0,
-                left: `${dragState.snapLineTime * pixelsPerSecond}px`,
+                left: `${dragState.snapLineTime * safePps}px`,
                 width: "2px",
                 backgroundColor: "#06B6D4",
                 boxShadow: "0 0 8px rgba(6, 182, 212, 0.9)",
@@ -308,38 +410,26 @@ export const Timeline: React.FC<TimelineProps> = ({
                 pointerEvents: "none",
               }}
             >
-              <div
-                style={{
-                  position: "absolute",
-                  top: "22px",
-                  left: "-22px",
-                  backgroundColor: "#06B6D4",
-                  color: "#000",
-                  fontSize: "8px",
-                  fontWeight: "800",
-                  padding: "1px 4px",
-                  borderRadius: "2px",
-                  fontFamily: "monospace",
-                }}
-              >
+              <div style={{ position: "absolute", top: "24px", left: "-22px", backgroundColor: "#06B6D4", color: "#000", fontSize: "8px", fontWeight: "800", padding: "1px 4px", borderRadius: "2px", fontFamily: "monospace" }}>
                 {dragState.snapLineTime.toFixed(2)}s
               </div>
             </div>
           )}
 
-          {/* ── 4. TRACK 1: LINE TRACK (Caption Blocks) ── */}
-          <div style={{ position: "absolute", top: "24px", left: 0, right: 0, height: "36px", pointerEvents: "none", zIndex: 20 }}>
-            {lines.map((item) => {
+          {/* TRACK 1: CAPTIONS TRACK */}
+          <div style={{ position: "absolute", top: "26px", left: 0, right: 0, height: "34px", pointerEvents: "none", zIndex: 20 }}>
+            {(lines || []).map((item, lineIndex) => {
+              if (!item) return null;
               const isDragging = dragState?.activeId === item.id;
-              const start = isDragging ? dragState.currentStart : item.start;
-              const end = isDragging ? dragState.currentEnd : item.end;
-              const leftPx = start * pixelsPerSecond;
-              const widthPx = Math.max(16, (end - start) * pixelsPerSecond);
-              const isActive = playheadTime >= start && playheadTime <= end;
+              const start = isDragging ? dragState.currentStart : (item.start ?? 0);
+              const end = isDragging ? dragState.currentEnd : (item.end ?? 1);
+              const leftPx = start * safePps;
+              const widthPx = Math.max(16, (end - start) * safePps);
+              const textSnippet = Array.isArray(item.words) ? item.words.map((w) => w?.word || w?.text || "").join(" ") : "";
 
               return (
                 <div
-                  key={item.id}
+                  key={item.id || `line-${lineIndex}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectCaption(item.id);
@@ -348,20 +438,12 @@ export const Timeline: React.FC<TimelineProps> = ({
                     position: "absolute",
                     left: `${leftPx}px`,
                     width: `${widthPx}px`,
-                    height: "30px",
+                    height: "28px",
                     top: "3px",
                     borderRadius: "4px",
-                    border: isDragging
-                      ? "1px solid #F59E0B"
-                      : isActive
-                      ? "1px solid rgba(245, 158, 11, 0.6)"
-                      : "1px solid rgba(255, 255, 255, 0.08)",
-                    background: isDragging
-                      ? "rgba(245, 158, 11, 0.25)"
-                      : isActive
-                      ? "linear-gradient(135deg, #1C1D21, #27272A)"
-                      : "#141517",
-                    color: isActive ? "#F59E0B" : "#F4F4F5",
+                    border: isDragging ? "1px solid var(--accent-amber)" : "1px solid var(--border-default)",
+                    background: isDragging ? "rgba(245, 158, 11, 0.25)" : "var(--bg-panel)",
+                    color: "var(--text-primary)",
                     fontSize: "9px",
                     fontWeight: "700",
                     display: "flex",
@@ -372,53 +454,29 @@ export const Timeline: React.FC<TimelineProps> = ({
                     boxShadow: isDragging ? "0 4px 12px rgba(0,0,0,0.5)" : "none",
                   }}
                   onPointerDown={(e) => {
-                    // Prevent this from triggering a playhead scrub
                     e.stopPropagation();
-                    startDrag(e, item.id, "move", item.start, item.end, snapTargets);
+                    startDrag(e, item.id || `line-${lineIndex}`, "move", start, end, snapTargets);
                   }}
                 >
-                  {/* Left Trim Handle */}
                   <div
-                    style={{
-                      position: "absolute",
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      width: "8px",
-                      cursor: "ew-resize",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
+                    style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: "8px", cursor: "ew-resize", display: "flex", alignItems: "center", justifyContent: "center" }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
-                      startDrag(e, item.id, "trim-start", item.start, item.end, snapTargets);
+                      startDrag(e, item.id || `line-${lineIndex}`, "trim-start", start, end, snapTargets);
                     }}
                   >
                     <div style={{ width: "2px", height: "14px", backgroundColor: "rgba(255, 255, 255, 0.3)" }} />
                   </div>
 
-                  {/* Text Snippet */}
                   <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", width: "100%", pointerEvents: "none" }}>
-                    {item.words.map((w) => w.word).join(" ")}
+                    {textSnippet}
                   </div>
 
-                  {/* Right Trim Handle */}
                   <div
-                    style={{
-                      position: "absolute",
-                      right: 0,
-                      top: 0,
-                      bottom: 0,
-                      width: "8px",
-                      cursor: "ew-resize",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
+                    style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: "8px", cursor: "ew-resize", display: "flex", alignItems: "center", justifyContent: "center" }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
-                      startDrag(e, item.id, "trim-end", item.start, item.end, snapTargets);
+                      startDrag(e, item.id || `line-${lineIndex}`, "trim-end", start, end, snapTargets);
                     }}
                   >
                     <div style={{ width: "2px", height: "14px", backgroundColor: "rgba(255, 255, 255, 0.3)" }} />
@@ -428,98 +486,83 @@ export const Timeline: React.FC<TimelineProps> = ({
             })}
           </div>
 
-          {/* ── 5. TRACK 2: WORD TRACK (Micro Syllable Chips) ── */}
-          <div style={{ position: "absolute", top: "62px", left: 0, right: 0, height: "22px", pointerEvents: "none", zIndex: 15 }}>
-            {transcript.map((w, wIdx) => {
-              const wLeft = w.start * pixelsPerSecond;
-              const wWidth = Math.max(10, (w.end - w.start) * pixelsPerSecond);
-              const isWordActive = playheadTime >= w.start && playheadTime <= w.end;
+          {/* TRACK 2: NLE VIDEO CLIP TRACK WITH THUMBNAILS */}
+          <div style={{ position: "absolute", top: "62px", left: 0, right: 0, height: "24px", pointerEvents: "none", zIndex: 15 }}>
+            {(videoClips && videoClips.length > 0 ? videoClips : [{ id: "v1", name: "Footage", start: 0, end: safeDuration }]).map((clip) => {
+              const leftPx = clip.start * safePps;
+              const widthPx = Math.max(24, (clip.end - clip.start) * safePps);
 
               return (
                 <div
-                  key={w.id || wIdx}
+                  key={clip.id}
                   style={{
                     position: "absolute",
-                    left: `${wLeft}px`,
-                    width: `${wWidth}px`,
-                    height: "16px",
-                    top: "3px",
-                    background: isWordActive ? "#06B6D4" : "rgba(255, 255, 255, 0.05)",
-                    color: isWordActive ? "#000" : "#71717A",
-                    borderRadius: "3px",
-                    fontSize: "8px",
-                    fontWeight: "700",
+                    left: `${leftPx}px`,
+                    width: `${widthPx}px`,
+                    height: "22px",
+                    borderRadius: "4px",
+                    backgroundColor: "#10344C",
+                    border: "1px solid rgba(6, 182, 212, 0.4)",
                     display: "flex",
                     alignItems: "center",
-                    justifyContent: "center",
                     overflow: "hidden",
-                    whiteSpace: "nowrap",
-                    border: "1px solid rgba(255, 255, 255, 0.04)",
+                    pointerEvents: "auto",
                   }}
                 >
-                  {w.word}
+                  {clip.thumbnailUrl && (
+                    <img src={clip.thumbnailUrl} alt="thumb" style={{ height: "100%", width: "36px", objectFit: "cover", borderRight: "1px solid rgba(6, 182, 212, 0.3)" }} />
+                  )}
+                  <span style={{ fontSize: "9px", fontFamily: "monospace", color: "#67E8F9", padding: "0 6px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {clip.name}
+                  </span>
                 </div>
               );
             })}
           </div>
 
-          {/* ── 6. AUDIO WAVEFORM PEAKS TRACK ── */}
-          <div style={{ position: "absolute", top: "86px", left: 0, right: 0, height: "36px", display: "flex", alignItems: "center", gap: "2px", opacity: 0.85, paddingLeft: "4px", pointerEvents: "none", zIndex: 5 }}>
-            {(waveformPeaks.length > 0 ? waveformPeaks : Array.from({ length: 400 }).map((_, i) => Math.abs(Math.sin(i * 0.3) * 0.6))).map((peak, i) => {
-              const height = Math.max(3, peak * 28);
-              const isPast = (i / waveformPeaks.length) <= (playheadTime / Math.max(totalDuration, 1));
-              return (
-                <div
-                  key={i}
-                  style={{
-                    width: "2px",
-                    height: `${height}px`,
-                    backgroundColor: isPast ? "#F59E0B" : "#27272A",
-                    borderRadius: "1px",
-                  }}
-                />
-              );
-            })}
+          {/* TRACK 3: STATIC AUDIO WAVEFORM CANVAS (ZERO LAG) */}
+          <div style={{ position: "absolute", top: "86px", left: 0, right: 0, height: "36px", pointerEvents: "none", zIndex: 10, opacity: 0.85 }}>
+            <canvas ref={waveformCanvasRef} style={{ height: "100%", width: `${timelineWidthPx}px`, display: "block" }} />
           </div>
 
-          {/* ── 7. DRAGGABLE PLAYHEAD NEEDLE (Z-Index 50) ── */}
+          {/* ── 7. DIRECT HARDWARE-TRANSFORMED PLAYHEAD (0 React Re-renders) ── */}
           <div
+            ref={playheadRef}
             style={{
               position: "absolute",
               top: 0,
               bottom: 0,
-              left: `${playheadTime * pixelsPerSecond}px`,
+              left: 0,
               width: "2px",
-              zIndex: 50,
+              zIndex: 60,
               pointerEvents: "none",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
+              transform: "translate3d(0, 0, 0)",
+              willChange: "transform",
             }}
           >
-            {/* Top Chevron Handle (Pointer Events Active to Grab Directly) */}
             <div
+              onPointerDown={handleTimelinePointerDown}
               style={{
                 width: "14px",
-                height: "16px",
-                backgroundColor: "#F59E0B",
+                height: "18px",
+                backgroundColor: "var(--accent-amber)",
                 borderRadius: "0 0 4px 4px",
                 cursor: "ew-resize",
                 pointerEvents: "auto",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                boxShadow: isScrubbing ? "0 0 12px rgba(245,158,11,0.9)" : "0 0 6px rgba(245,158,11,0.5)",
-                transform: isScrubbing ? "scale(1.15)" : "scale(1)",
-                transition: "transform 0.1s ease-out",
+                boxShadow: isScrubbing ? "0 0 14px rgba(245,158,11,1)" : "0 0 6px rgba(245,158,11,0.6)",
+                transform: isScrubbing ? "scale(1.2)" : "scale(1)",
               }}
-              onPointerDown={startScrubbing}
             >
               <div style={{ width: "2px", height: "8px", backgroundColor: "#000" }} />
             </div>
 
-            {/* Vertical Needle Line (Pointer Events None to pass through to underlying tracks) */}
-            <div style={{ width: "1.5px", flex: 1, backgroundColor: "#F59E0B", boxShadow: "0 0 4px rgba(245,158,11,0.4)" }} />
+            <div style={{ width: "1.5px", flex: 1, backgroundColor: "var(--accent-amber)", boxShadow: "0 0 4px rgba(245,158,11,0.5)" }} />
           </div>
 
         </div>
@@ -529,6 +572,7 @@ export const Timeline: React.FC<TimelineProps> = ({
 };
 
 function formatTimecode(seconds: number): string {
+  if (isNaN(seconds)) return "00:00.00";
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   const millis = Math.floor((seconds % 1) * 100);

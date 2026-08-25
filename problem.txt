@@ -1,0 +1,25 @@
+CAPTIK STUDIO - OPENED PROBLEMS
+
+1. Transcription progress was a local timer inside the dashboard modal. It did not represent backend work, and the editor had no progress state. A new project only opened after transcription completed, so users could not see the second half of progress in the editor.
+
+2. The editor preview needed to remain the interactive browser playback surface with captions over the video, while Remotion was only partially wired for export.
+
+3. Remotion export accepted transcript data indirectly and did not receive lines, style configuration, or the uploaded video path through input props. Composition duration was based only on the bundled sample captions.
+
+4. VideoTrimStudioModal was a placeholder. It always saved the full video range, discarded clip information, and offered no split or per-clip trim operations.
+
+5. The backend returned only one response after Whisper or Remotion finished. There was no progress channel for upload, transcription, alignment, or rendering stages.
+
+6. Existing documentation recorded static lint status but did not describe these runtime workflow defects or the implemented fixes.
+
+SESSION UPDATE - 2026-08-24
+
+7. Localhost media playback could fail because Express did not explicitly serve public media with byte-range support. The frontend and backend also needed permissive cross-origin resource headers for video and worker assets.
+
+8. The primary playback handlers did not resume a suspended Web Audio API context before starting video playback. One legacy handler also retried by muting the video, which could leave the preview silent.
+
+9. Vite's development server did not emit Cross-Origin-Opener-Policy or Cross-Origin-Embedder-Policy headers, which prevented reliable cross-origin isolation for Comlink and SharedArrayBuffer-capable processing.
+
+10. Project records used the literal "Just now" label and did not reliably preserve separate creation and last-edited timestamps.
+
+11. Trim Studio needed a switchable full-screen editing surface with multiple clip operations rather than a compact placeholder dialog.

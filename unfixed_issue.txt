@@ -1,0 +1,31 @@
+UNFIXED OR NOT RUNTIME-VERIFIED ISSUES
+
+No ESLint or TypeScript issues remain. The final `npm run lint` validation passed with zero errors and zero warnings.
+
+The following items were not changed because they require runtime or product-level verification rather than static lint fixes:
+
+1. Upload and transcription require external services
+   - The Express server must be running on localhost:5000.
+   - Python and the Whisper package must be installed and available as `python`.
+   - GPU availability and Whisper model performance were not tested in this validation.
+
+2. Video export was not executed
+   - A real upload, transcription, and Remotion MP4 export were not run.
+   - Export should be manually tested with the backend running and a valid video file.
+
+3. Existing product behavior remains
+   - The Dashboard language selector is still UI-only; its selected language is not sent to Whisper.
+   - Newly uploaded projects still start with a temporary 30-second duration until video metadata loads.
+   - Projects and custom presets remain browser-local through localStorage.
+
+4. Remotion composition integration needs functional testing
+   - Root.tsx registers the MyCaptions composition, while Composition.tsx still contains a separate MyComp scaffold.
+   - The backend render command targets MyCaptions, so the real export path should be verified against the active Remotion entry point.
+   - The render endpoint now passes transcript, lines, styleConfig, videoSrc, and exportTitle through Remotion input props.
+
+5. No automated application tests were present or added
+   - Static validation is clean, but playback, caption editing, timeline dragging, trimming, worker waveform extraction, transcription, and export still need manual or integration testing.
+
+6. Runtime media verification remains
+   - Restart the current backend process before checking Range responses because the previous port-5000 probe reached an older server instance.
+   - Python, Whisper, ffmpeg, and a valid uploaded video are required for end-to-end transcription.

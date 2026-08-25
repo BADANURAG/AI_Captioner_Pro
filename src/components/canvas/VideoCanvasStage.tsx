@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback } from "react";
 import { CaptionOverlay } from "./CaptionOverlay";
-import { UniversalTemplateConfig } from "../../services/subtitleEngine";
-import { CaptionLine } from "../../types";
+import { CanvasVideoHUD } from "./CanvasVideoHUD";
+import { StyleConfig, CaptionLine } from "../../types";
 
 export type PreviewQuality = "source" | "1080p" | "720p" | "480p";
 
@@ -10,13 +10,22 @@ interface VideoCanvasStageProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   activeLine: CaptionLine | null;
   currentTime: number;
-  config: UniversalTemplateConfig;
+  duration: number;
+  isPlaying: boolean;
+  config: StyleConfig;
   showGrid: boolean;
   aspectRatio: "9:16" | "16:9" | "1:1" | "4:5";
   quality: PreviewQuality;
-  onQualityChange: (q: PreviewQuality) => void;
+  onTogglePlay: () => void;
+  onSeek: (time: number) => void;
+  onToggleGrid: () => void;
+  onOpenTrimStudio: () => void;
+  onQualityChange?: (q: PreviewQuality) => void;
   onMouseDownStage?: (e: React.MouseEvent) => void;
   stageRef?: React.RefObject<HTMLDivElement | null>;
+  onTimeUpdate?: (time: number) => void;
+  onLoadedMetadata?: (duration: number) => void;
+  onEnded?: () => void;
 }
 
 export const VideoCanvasStage: React.FC<VideoCanvasStageProps> = ({
@@ -24,13 +33,21 @@ export const VideoCanvasStage: React.FC<VideoCanvasStageProps> = ({
   videoRef,
   activeLine,
   currentTime,
+  duration,
+  isPlaying,
   config,
   showGrid,
   aspectRatio,
   quality,
-  onQualityChange,
+  onTogglePlay,
+  onSeek,
+  onToggleGrid,
+  onOpenTrimStudio,
   onMouseDownStage,
   stageRef,
+  onTimeUpdate,
+  onLoadedMetadata,
+  onEnded,
 }) => {
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -56,6 +73,7 @@ export const VideoCanvasStage: React.FC<VideoCanvasStageProps> = ({
   };
 
   const dims = getAspectDimensions();
+  const resolvedVideoUrl = videoUrl.startsWith("/public/") ? videoUrl.replace("/public/", "/") : videoUrl;
 
   return (
     <div
@@ -66,15 +84,19 @@ export const VideoCanvasStage: React.FC<VideoCanvasStageProps> = ({
         width: "100%",
         height: "100%",
         display: "flex",
+        flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",
         backgroundColor: "#08080A",
         padding: "16px",
         boxSizing: "border-box",
+        userSelect: "none",
+        gap: "14px",
       }}
     >
       <div
+        id="captik-video-viewport"
         ref={stageRef}
         onMouseDown={onMouseDownStage}
         style={{
@@ -87,23 +109,33 @@ export const VideoCanvasStage: React.FC<VideoCanvasStageProps> = ({
           boxShadow: "0 25px 60px rgba(0,0,0,0.85)",
           border: "1px solid rgba(255, 255, 255, 0.1)",
           transform: `scale(${zoomLevel})`,
-          transition: "transform 0.05s ease-out",
           transformOrigin: "center center",
         }}
       >
-        <video
-          ref={videoRef}
-          src={videoUrl}
-          playsInline
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            pointerEvents: "none",
-            filter: quality === "480p" ? "blur(1.5px)" : "none",
-          }}
-        />
+        {resolvedVideoUrl ? (
+          <video
+            ref={videoRef}
+            src={resolvedVideoUrl}
+            playsInline
+            preload="auto"
+            muted={false}
+            onTimeUpdate={(e) => onTimeUpdate?.((e.target as HTMLVideoElement).currentTime)}
+            onLoadedMetadata={(e) => onLoadedMetadata?.((e.target as HTMLVideoElement).duration)}
+            onEnded={onEnded}
+            style={{
+              width: "100%",
+              height: "100%",
+              pointerEvents: "none",
+              filter: quality === "480p" ? "blur(1.5px)" : "none",
+            }}
+          />
+        ) : (
+          <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#71717A", fontSize: "12px", fontFamily: "monospace" }}>
+            No video loaded
+          </div>
+        )}
 
+        {/* Alignment Grid */}
         {showGrid && (
           <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 30 }}>
             <div style={{ position: "absolute", left: "33.33%", top: 0, bottom: 0, width: "1px", backgroundColor: "rgba(6,182,212,0.5)", boxShadow: "0 0 4px rgba(6,182,212,0.6)" }} />
@@ -116,6 +148,7 @@ export const VideoCanvasStage: React.FC<VideoCanvasStageProps> = ({
           </div>
         )}
 
+        {/* Subtitle Overlay */}
         <CaptionOverlay
           activeLine={activeLine}
           currentTime={currentTime}
@@ -123,34 +156,18 @@ export const VideoCanvasStage: React.FC<VideoCanvasStageProps> = ({
         />
       </div>
 
-      <div
-        style={{
-          position: "absolute",
-          bottom: "12px",
-          left: "16px",
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          backgroundColor: "rgba(18, 19, 22, 0.9)",
-          backdropFilter: "blur(8px)",
-          border: "1px solid rgba(255, 255, 255, 0.12)",
-          padding: "4px 10px",
-          borderRadius: "6px",
-          fontSize: "11px",
-          color: "#A1A1AA",
-          zIndex: 40,
-        }}
-      >
-        <span>Zoom: {Math.round(zoomLevel * 100)}%</span>
-        <button onClick={() => setZoomLevel(1)} style={{ background: "transparent", border: "none", color: "#F59E0B", fontFamily: "monospace", cursor: "pointer", fontWeight: "700" }}>Reset</button>
-        <div style={{ width: "1px", height: "12px", backgroundColor: "#3F3F46" }} />
-        <select value={quality} onChange={(e) => onQualityChange(e.target.value as PreviewQuality)} style={{ background: "transparent", border: "none", color: "#FFF", fontFamily: "monospace", outline: "none", cursor: "pointer", fontSize: "11px" }}>
-          <option value="source" style={{ background: "#141517" }}>Source (Native)</option>
-          <option value="1080p" style={{ background: "#141517" }}>1080p</option>
-          <option value="720p" style={{ background: "#141517" }}>720p</option>
-          <option value="480p" style={{ background: "#141517" }}>480p Potato</option>
-        </select>
-      </div>
+      {/* ── ON-CANVAS PLAYBACK CONTROL HUD ── */}
+      <CanvasVideoHUD
+        isPlaying={isPlaying}
+        currentTime={currentTime}
+        duration={duration}
+        showGrid={showGrid}
+        onTogglePlay={onTogglePlay}
+        onSeek={onSeek}
+        onToggleGrid={onToggleGrid}
+        onOpenTrimStudio={onOpenTrimStudio}
+        videoElement={videoRef.current}
+      />
     </div>
   );
 };

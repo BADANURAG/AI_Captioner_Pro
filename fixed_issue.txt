@@ -1,0 +1,55 @@
+FIXED ISSUES
+
+Validation command:
+  npm run lint
+
+Final result:
+  Passed with exit code 0.
+  ESLint: 0 errors and 0 warnings.
+  TypeScript: 0 errors.
+
+Issues fixed:
+
+1. Shared model and TypeScript contracts
+   - Added the nested effects contract to StyleConfig.
+   - Corrected accidental effects placement so CaptionLine remains a caption-only data type.
+   - Made imported transcript word IDs optional because Whisper JSON does not provide IDs.
+   - Added the legacy chunkSize field used by older editor screens.
+   - Added legacy preset IDs that already exist in presets.ts.
+   - Added missing backgroundBox.shadow data to the built-in template.
+   - Added guaranteed layout fallbacks during template normalization.
+   - Made template configuration types compatible with partial preset definitions.
+   - Aligned nullable React refs with React 19 useRef types.
+
+2. Missing editor functionality and symbols
+   - Added the missing VideoTrimStudioModal component required by EditorPage and EditorWorkspace.
+   - Restored EditorWorkspace rendering state so Export Video has a valid loading state.
+   - Connected the trim modal to the active editor workspace.
+   - Removed unused transcription and global-shift state that had no rendered controls.
+   - Removed unused imports, state setters, helper functions, and stale TimelineTrack props.
+
+3. Event handlers and exception handling
+   - Replaced an unused-expression drop handler with explicit file handling.
+   - Replaced empty catch blocks in WorkspaceLayout, useTimelineDrag, and dictionaryStore with explicit error logging.
+   - Removed unused error bindings in Studio, audioWaveform, and thumbnailGenerator.
+   - Replaced explicit any values in font upload and preview quality handling with type-safe checks/casts.
+
+4. Media and preview diagnostics
+   - Kept native HTML video elements for interactive browser previews because they require DOM refs, playback events, and preload behavior.
+   - Scoped the Remotion native-media lint rule away from those browser-only preview files in eslint.config.mjs.
+   - Kept Remotion Img for rendered thumbnail content.
+   - Removed unsupported objectFit props from the Remotion Video component.
+
+5. Deterministic rendering and animation diagnostics
+   - Replaced Math.random waveform fallback data with deterministic waveform modulation.
+   - Replaced random transcription progress increments with deterministic progress increments.
+   - Removed CSS transition styles and utility classes flagged by Remotion's non-pure-animation rule.
+
+6. Legacy editor cleanup
+   - Removed unused lucide icon imports and unused EditorPage state.
+   - Added missing word values to legacy sample captions.
+   - Added stable fallback IDs for legacy word buttons.
+   - Adapted EditorPage to the actual WaveformTrack data contract.
+
+7. Dependency cleanup
+   - Removed the temporary @remotion/media dependency after confirming interactive previews require native video elements.

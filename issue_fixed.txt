@@ -1,0 +1,68 @@
+CAPTIK STUDIO - FIXED ISSUES
+
+Validation performed:
+  npm run lint        PASS (ESLint and TypeScript)
+   npm run build       PASS (Remotion production bundle)
+   node --check server.js        PASS
+   trim engine smoke test        NOT RUN (PowerShell stripped inline quotes in the temporary tsx command; TypeScript validation passed)
+
+1. Transcription loading handoff
+   Problem: Dashboard progress was an independent simulated 0-100 timer and the editor had no loading state.
+   Fix: App now owns transcriptionProgress. Dashboard reports backend-wait progress up to 48%, opens the completed project at exactly 50%, and EditorWorkspace advances the same progress from 50% to 100%. The modal is controlled by the shared value instead of its own timer. Failed requests reset the progress and close event listeners.
+
+2. Interactive video playback with captions
+   Problem: Playback and caption display needed to stay inside the editor workspace.
+   Fix: EditorWorkspace continues to use the optimized native video player and VideoCanvasStage, with the active CaptionOverlay rendered in the same video viewport. The existing RAF player updates the playhead and timecode without forcing a React render every animation frame.
+
+3. Remotion rendering
+   Problem: The MyCaptions composition did not receive the editor's lines, style, or uploaded source path, and duration used only bundled sample captions.
+   Fix: CaptionVideo now exposes a shared CaptionVideoProps contract. Root calculates duration from input transcript props. The render endpoint writes transcript, lines, styleConfig, videoSrc, and exportTitle to a props file and passes it to Remotion with --props.
+
+4. Trim and split engine
+   Problem: VideoTrimStudioModal always saved the entire video and the editor recreated one clip.
+   Fix: Added trimEngine.ts with validated range normalization, midpoint splitting, per-clip trimming, and caption remapping across retained clips. The modal now edits a draft clip list and returns clips plus remapped captions. EditorWorkspace preserves the resulting clip list for its timeline.
+
+5. Backend progress updates
+   Problem: The backend sent no progress updates until the long-running request ended.
+   Fix: Added GET /api/progress/:jobId as a Server-Sent Events channel. Upload/transcription reports upload, Whisper, alignment, completion, and error stages. Render reports rendering and completion/error stages. Dashboard subscribes to the transcription channel.
+
+6. Verification scope
+   Static validation is clean. The production bundle and trim smoke test should be run as part of the final command validation. A real Whisper run requires Python, Whisper, ffmpeg, and a valid uploaded video. Native preview uses the source video; clip metadata and remapped captions are prepared for timeline/export integration, but this change does not transcode a physically cut preview file in the browser.
+
+7. Project dates, audio, and workspace polish
+   - Replaced literal "Just now" project dates with ISO creation and updated timestamps.
+   - Added backward-compatible migration for older localStorage projects.
+   - Prevented opening a project from falsely changing its last-edited time.
+   - Preserved preview audio and stopped silently muting after a play failure.
+   - Reworked Trim Studio into a full-screen switchable workspace with clip reorder/remove controls.
+   - Added Comlink worker-backed waveform downsampling with a main-thread fallback.
+   - Moved editor shell colors to shared theme variables and added accessible focus states.
+
+SESSION UPDATE - 2026-08-24
+
+8. Backend media streaming
+   Problem: Localhost media responses were not explicitly configured for browser byte-range playback or cross-origin resource use.
+   Fix: Added Express static serving for the public directory with `acceptRanges: true`, explicit `Accept-Ranges: bytes`, `Cross-Origin-Resource-Policy: cross-origin`, and permissive CORS headers. Existing API routes remain unchanged.
+
+9. Frontend audio activation
+   Problem: A suspended Web Audio API context could prevent audible preview playback, and the legacy handler muted the video as a fallback.
+   Fix: Both `useOptimizedVideoPlayer` and the legacy `EditorPage` handler lazily create/resume an `AudioContext` during the user play action, request unmuted playback, and close the context during cleanup instead of silently muting.
+
+10. Worker isolation headers
+   Problem: Vite development responses did not enable cross-origin isolation for Comlink and SharedArrayBuffer-compatible worker processing.
+   Fix: Added COOP `same-origin` and COEP `require-corp` headers to `vite.config.ts`.
+
+11. Project date persistence
+   Problem: New and seeded projects displayed `Just now`, and edits had no independent timestamp.
+   Fix: Added optional `updatedAt`, stored ISO timestamps on creation, migrated older localStorage projects, formatted creation/edit dates in Dashboard, and prevented initial editor mount from falsely updating `updatedAt`.
+
+12. Trim Studio presentation
+   Problem: Trim Studio was a small modal with no real workspace controls.
+   Fix: Reworked it as a full-screen switchable surface with a Back to Editor action, selected clip range editing, splitting, reordering, removal, and caption remapping. Existing editor routing and localStorage keys were preserved.
+
+13. Validation
+   - `npm install comlink` completed successfully.
+   - `npm run lint` passed with zero errors and warnings.
+   - `npm run build` completed successfully.
+   - `node --check server.js` passed.
+   - A live port-5000 header probe was inconclusive because an older process returned 404 for a file present in the current workspace; restart `node server.js` before runtime media testing.

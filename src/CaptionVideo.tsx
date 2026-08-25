@@ -7,13 +7,15 @@ export type { WordItem, CaptionLine, StyleConfig };
 import { normalizeTemplateConfig, calculateCaptionLayout } from "./services/subtitleEngine";
 import defaultCaptions from "./captions.json";
 
-export const CaptionVideo: React.FC<{
+export interface CaptionVideoProps {
   transcript?: WordItem[];
   lines?: CaptionLine[];
   styleConfig?: StyleConfig;
   videoSrc?: string;
   customPosition?: { x: number; y: number };
-}> = React.memo(({
+}
+
+export const CaptionVideo: React.FC<CaptionVideoProps> = React.memo(({
   transcript = defaultCaptions as WordItem[],
   lines,
   styleConfig = defaultStyleConfig,
@@ -89,7 +91,7 @@ export const CaptionVideo: React.FC<{
       <link href={dynamicFonts} rel="stylesheet" />
       <Video
         src={staticFile(videoSrc || "test_video.mp4")}
-        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        style={{ width: "100%", height: "100%" }}
       />
 
       {/* Caption Overlay Container */}
@@ -213,7 +215,6 @@ export const CaptionVideo: React.FC<{
                       WebkitTextStroke: strokeStyle,
                       letterSpacing: `${cfg.letterSpacing}px`,
                       opacity: !isHighlighted && cfg.emphasisMode === "spotlight" ? 0.7 : 1,
-                      transition: "color 0.05s ease-out, transform 0.05s ease-out",
                       display: "inline-block",
                       whiteSpace: "nowrap",
                     }}

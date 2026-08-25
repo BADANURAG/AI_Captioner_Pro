@@ -1,0 +1,214 @@
+CAPTIK STUDIO
+Project Description, Workflow, and Core Architecture
+
+1. What This Project Is
+
+Captik Studio is a browser-based video captioning editor. It lets a user upload a video, generate a word-level transcript with Whisper, edit and arrange captions, style them with templates and text effects, preview the result on top of the video, and request an MP4 export.
+
+The application is built as a React and TypeScript frontend, with an Express/Node.js backend for upload, transcription orchestration, and rendering. Python Whisper performs speech-to-text. Remotion is intended to provide the programmatic video-rendering layer.
+
+The product is designed mainly for short-form captioned video. Its default editing format is vertical 9:16, but the editor also supports 16:9, 1:1, and 4:5 previews.
+
+2. Typical User Workflow
+
+1. Open the app
+   - The React entry point renders App.
+   - App chooses between the Dashboard and the EditorWorkspace.
+   - Projects are loaded from browser localStorage.
+
+2. Create or open a project
+   - The Dashboard shows recent projects and their video thumbnails.
+   - A user can open an existing project or choose New Project by uploading an MP4, MOV, or WEBM file.
+
+3. Upload and transcribe
+   - The browser sends the video as multipart form data to:
+     POST http://localhost:5000/api/upload-and-transcribe
+   - Express saves the uploaded file in public/uploads.
+   - Express launches transcribe.py.py when transcribe.py is not present.
+   - Python Whisper loads its base model and transcribes the video with word timestamps enabled.
+   - The script writes a JSON array containing words and start/end times.
+   - The API returns the uploaded video path, transcript JSON path, and word-level transcript.
+
+4. Prepare captions
+   - The Dashboard groups the word transcript into caption lines using captionChunker.
+   - Learned dictionary corrections are applied.
+   - autoEmphasisEngine marks words that should receive emphasis.
+   - The new Project object is saved to localStorage and opened in the editor.
+
+5. Edit the project
+   - EditorWorkspace is the main coordinator for the editing screen.
+   - The left TranscriptPanel edits caption text, selects lines, toggles word emphasis, splits and merges lines, rechunks captions, and runs auto-emphasis.
+   - The center VideoCanvasStage plays the video and displays the live caption overlay.
+   - The right inspector contains TemplatesTab and TextAndEffectsPanel for presets, typography, colors, layout, shadows, strokes, backgrounds, fonts, and emphasis settings.
+   - The bottom Timeline supports playback, seeking, waveform display, LINE/WORD views, caption timing drags, snapping, zoom, global timing shifts, splitting, adding, and deleting lines.
+
+6. Save changes automatically
+   - Project title, transcript, caption lines, and styleConfig are written back to localStorage whenever they change.
+   - The browser keys used by the app include captik_projects, captik_theme, and captik_custom_presets.
+   - Custom fonts are restored from the font manager when the editor opens.
+
+7. Export
+   - Export Video sends the transcript, lines, style configuration, and video filename to:
+     POST http://localhost:5000/api/render-video
+   - The backend writes transcript data to the matching upload JSON file, runs a Remotion render command, and exposes the result through GET /download.
+
+3. Core Architecture
+
+The project has four main layers:
+
+A. React application layer
+
+src/main.tsx
+  Browser entry point. Mounts App inside React.StrictMode.
+
+src/App.tsx
+  Small application router. Holds the active Project and switches between Dashboard and EditorWorkspace.
+
+src/components/Dashboard.tsx
+  Project hub. Handles project loading, localStorage persistence, file selection/drop, upload requests, transcription progress, and project creation.
+
+src/components/EditorWorkspace.tsx
+  Main editor controller. Owns the active project state and connects all editor panels. It is the central orchestration layer for transcript data, caption lines, style configuration, playback, history, thumbnails, waveform peaks, templates, and export.
+
+src/components/layout/WorkspaceLayout.tsx
+  Arranges the editor header, left panel, center stage, right panel, and timeline into the workspace layout.
+
+B. Caption and editing domain layer
+
+src/types.ts
+  Defines the main data contracts:
+  - WordItem: one recognized or manually edited word with timing and optional emphasis/style data.
+  - CaptionLine: a timed group of words shown as one caption unit.
+  - Project: saved video, transcript, caption lines, duration, title, and style configuration.
+  - StyleConfig: typography, placement, colors, emphasis, spacing, shadows, strokes, backgrounds, and layout settings.
+
+src/services/captionChunker.ts
+  Converts word-level transcript data into timed caption lines and can shift or regroup captions.
+
+src/services/autoEmphasisEngine.ts
+  Chooses words that should be emphasized.
+
+src/services/dictionaryStore.ts
+  Stores manual corrections and applies learned corrections to future caption lines.
+
+src/services/subtitleEngine.ts
+  Normalizes style/template settings and calculates the active caption layout. It supports splash layout, where one emphasized word is displayed as a hero word, and center layout, where words flow inline.
+
+src/services/snapEngine.ts
+  Builds snap targets for timeline editing.
+
+src/hooks/useTimelineDrag.ts
+  Handles pointer-based caption timing changes in the timeline.
+
+C. Visual preview and rendering layer
+
+src/components/canvas/VideoCanvasStage.tsx
+  Browser editing preview. Hosts the HTML video element, aspect-ratio viewport, zoom behavior, alignment grid, caption overlay, and playback HUD.
+
+src/components/canvas/CaptionOverlay.tsx
+  Displays the current caption line over the browser video using the normalized style configuration.
+
+src/components/timeline/Timeline.tsx
+  Provides the timeline UI, waveform canvas, playhead, caption tracks, transport controls, snapping, zoom, and timing interaction.
+
+src/hooks/useOptimizedVideoPlayer.ts
+  Owns synchronized browser playback state, including the video ref, playhead, duration, timecode, active caption line, seeking, and play/pause behavior.
+
+src/CaptionVideo.tsx
+  Remotion-oriented caption video component. It selects the active caption from the current frame, renders the source video, applies caption layout and styling, and supports dynamic Google Fonts.
+
+src/Composition.tsx
+  Remotion composition registration example. It currently contains a minimal scaffold named MyComp and a null MyComponent.
+
+D. Backend and media-processing layer
+
+server.js
+  Express server on port 5000.
+  - POST /api/upload-and-transcribe saves an uploaded video and starts Whisper.
+  - POST /api/render-video prepares transcript data and starts a Remotion render.
+  - GET /download sends out/final_video.mp4 to the browser.
+
+transcribe.py.py
+  Python Whisper adapter. It accepts an input video and output JSON path, runs word-timestamp transcription, and writes normalized word records.
+
+public/uploads/
+  Runtime storage for uploaded videos and generated transcript JSON files.
+
+out/
+  Runtime output directory for rendered video files.
+
+4. Data Flow
+
+Video file
+  -> Dashboard file input/dropzone
+  -> Express multipart upload endpoint
+  -> public/uploads/<video>
+  -> Python Whisper
+  -> public/uploads/<video>.json
+  -> WordItem[] in React state
+  -> rechunkWordsIntoLines()
+  -> CaptionLine[]
+  -> TranscriptPanel, Timeline, and VideoCanvasStage
+  -> localStorage project autosave
+  -> render-video endpoint for export
+
+During preview, the HTML video currentTime is used to find the active CaptionLine. The active line is passed to CaptionOverlay, which uses subtitleEngine and StyleConfig to decide what words to show, which word is emphasized, where the caption is placed, and what effects are applied.
+
+5. Styling and Caption Model
+
+The editor stores two related representations:
+
+- Word-level transcript: the precise timing and text of each word.
+- Caption lines: the editable display units made by grouping words together.
+
+Keeping both representations allows the app to preserve word timing while still supporting practical caption editing. When a line is resized on the timeline, its words are proportionally retimed. When text is edited, the line rebuilds its word list and records a correction in the dictionary store.
+
+StyleConfig is the shared visual contract. Templates provide preset StyleConfig values, while the text/effects inspector changes individual fields. normalizeTemplateConfig fills in missing fields so older or partial project settings can still be rendered consistently.
+
+6. Running the Project
+
+Install dependencies:
+
+  npm install
+
+Run the browser editor:
+
+  npm run web
+
+Run the Remotion development studio:
+
+  npm run dev
+
+Run linting and TypeScript checking:
+
+  npm run lint
+
+The upload and export workflows require the Node backend to be running separately:
+
+  node server.js
+
+The backend expects Python and the Whisper package to be installed and available as `python`. The backend uses localhost:5000. The frontend uses Vite's normal development server.
+
+7. Current Implementation Notes
+
+- The Dashboard's language selector is currently a UI selection; the selected language is not sent to the transcription endpoint.
+- Newly uploaded projects currently receive a temporary duration value of 30 seconds until the browser video metadata updates the editor duration.
+- Project data and custom presets are browser-local, not stored in a database. Clearing site storage removes them.
+- The browser preview path is implemented through HTML video plus React overlays.
+- The Remotion files are only partially wired: Composition.tsx currently registers MyComp, while server.js invokes a composition named MyCaptions. A complete production export requires these composition names and the render inputs to be aligned with the actual Remotion entry point.
+- The render endpoint currently writes transcript data before launching Remotion. The posted lines, styleConfig, and exportTitle are accepted by the client request, but server.js does not yet pass all of those values into a documented Remotion input-props pipeline.
+
+8. One-Sentence Summary
+
+Captik Studio is a local-first React caption editor that turns Whisper word timestamps into editable, styled, timeline-synchronized subtitles over video, with an Express/Python media pipeline and a Remotion-based export path under development.
+
+9. Session Updates - 2026-08-24
+
+- `server.js` now serves the public directory with HTTP Range support for video streaming and adds permissive CORS and Cross-Origin-Resource-Policy headers for media resources.
+- `src/hooks/useOptimizedVideoPlayer.ts` and the legacy `src/pages/EditorPage.tsx` playback handler resume a suspended AudioContext during a user play action, request unmuted playback, and close the context during cleanup.
+- `vite.config.ts` now emits Cross-Origin-Opener-Policy `same-origin` and Cross-Origin-Embedder-Policy `require-corp` headers for worker isolation.
+- `src/workers/mediaWorker.ts` and `src/services/workerClient.ts` provide Comlink-based waveform peak downsampling with transferred buffers, caching, disposal, and fallback to the existing audio extractor.
+- Project records use ISO `createdAt` and optional `updatedAt` values. Dashboard migrates older records and displays formatted creation and edit dates; editor mount is excluded from edit-time updates.
+- `VideoTrimStudioModal` is a full-screen switchable Trim Studio with clip range editing, splitting, reordering, removal, and caption remapping while preserving existing editor routing and storage keys.
+- The main editor shell now uses shared theme variables for panel surfaces and adds consistent keyboard focus indicators.
+- Validation completed with `npm run lint`, `npm run build`, and `node --check server.js`. End-to-end media verification still requires restarting the backend with a valid video, Python Whisper, and ffmpeg.

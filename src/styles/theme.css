@@ -1,0 +1,83 @@
+:root {
+  /* DARK THEME (PRO EDITOR DEFAULT) */
+  /* Backgrounds: Deeper zinc/slate for reduced eye strain */
+  --bg-app: #09090B;
+  --bg-panel: #18181B;
+  --bg-surface: #27272A;
+  --bg-surface-hover: #3F3F46;
+  
+  /* Borders: Clear but subtle separation */
+  --border-subtle: #27272A;
+  --border-default: #3F3F46;
+  --border-focus: #F59E0B; /* Ring color for accessibility/focus */
+
+  /* Typography: High contrast scale */
+  --text-primary: #FAFAFA;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+
+  /* Accents & Interactions */
+  --accent-amber: #F59E0B;
+  --accent-amber-hover: #D97706;
+  --accent-cyan: #06B6D4;
+  --accent-cyan-hover: #0891B2;
+
+  /* Semantic Status (Great for progress modals or errors) */
+  --status-success: #10B981;
+  --status-error: #EF4444;
+  --status-warning: #F59E0B;
+  --shadow-panel: 0 18px 48px rgba(0, 0, 0, 0.24);
+  --radius-control: 6px;
+}
+
+[data-theme='light'] {
+  /* LIGHT THEME (CLEAN EDITORIAL) */
+  --bg-app: #F4F4F5;
+  --bg-panel: #FFFFFF;
+  --bg-surface: #E4E4E7;
+  --bg-surface-hover: #D4D4D8;
+  
+  --border-subtle: #E4E4E7;
+  --border-default: #D4D4D8;
+  --border-focus: #D97706;
+
+  --text-primary: #09090B;
+  --text-secondary: #52525B;
+  --text-muted: #A1A1AA;
+
+  --accent-amber: #D97706;
+  --accent-amber-hover: #B45309;
+  --accent-cyan: #0891B2;
+  --accent-cyan-hover: #0E7490;
+
+  --status-success: #059669;
+  --status-error: #DC2626;
+  --status-warning: #D97706;
+  --shadow-panel: 0 14px 36px rgba(24, 24, 27, 0.12);
+}
+
+* { box-sizing: border-box; }
+button, input, select { font: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+
+/* Custom Scrollbar - Modern Floating Pill Style */
+::-webkit-scrollbar {
+  width: 14px; /* Wider track to allow for borders on the thumb */
+  height: 14px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent; /* Blends seamlessly into your app/panel background */
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 99px; /* Fully rounded */
+  /* This border creates a 'floating' scrollbar effect by masking the edges */
+  border: 4px solid rgba(0, 0, 0, 0); 
+  background-clip: padding-box; 
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-muted); /* A neutral hover is less distracting than a bright accent */
+}

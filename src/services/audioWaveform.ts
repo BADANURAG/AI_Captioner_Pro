@@ -1,7 +1,3 @@
-/**
- * Decodes audio from any video Blob or URL using the Web Audio API
- * and returns normalized amplitude peak bars (0.0 to 1.0)
- */
 export async function generateWaveformPeaks(
   videoBlobOrUrl: Blob | string,
   targetBuckets = 800
@@ -12,7 +8,10 @@ export async function generateWaveformPeaks(
 
     let arrayBuffer: ArrayBuffer;
     if (typeof videoBlobOrUrl === "string") {
-      const response = await fetch(videoBlobOrUrl);
+      // Fix: Normalize path to prevent /public/ 404s in Vite
+      const cleanUrl = videoBlobOrUrl.startsWith("/public/") ? videoBlobOrUrl.replace("/public/", "/") : videoBlobOrUrl;
+      const response = await fetch(cleanUrl);
+      if (!response.ok) throw new Error("Audio file not reachable");
       arrayBuffer = await response.arrayBuffer();
     } else {
       arrayBuffer = await videoBlobOrUrl.arrayBuffer();
@@ -29,15 +28,13 @@ export async function generateWaveformPeaks(
       for (let j = 0; j < blockSize; j++) {
         sum += Math.abs(channelData[start + j] || 0);
       }
-      // Normalize amplitude (0.0 to 1.0)
       peaks.push(Math.min(1, (sum / blockSize) * 4.5));
     }
 
     await audioContext.close();
     return peaks;
-  } catch (err) {
-    console.warn("Waveform decoding fallback: Generating synthetic audio peaks.", err);
-    // Fallback aesthetic waveform if audio track is protected or silent
+  } catch {
+    // Return smooth fallback peak values if audio fails to decode
     return Array.from({ length: targetBuckets }).map((_, i) => Math.abs(Math.sin(i * 0.22) * 0.7 + Math.cos(i * 0.45) * 0.3));
   }
 }

@@ -1,91 +1,89 @@
-import { WordItem, StyleConfig } from "../types";
+import { StyleConfig, WordItem } from "../types";
+import { BUILTIN_TEMPLATES } from "../data/templatesData";
 
 export type UniversalTemplateConfig = StyleConfig;
 
 export function normalizeTemplateConfig(config: Partial<StyleConfig> = {}): StyleConfig {
-  const hasDropShadow = config.hasDropShadow ?? true;
-  const hasTextStroke = config.hasTextStroke ?? false;
-  const hasBackground = config.hasBackground ?? false;
-  const effectCompat: StyleConfig["effects"] = {
-    dropShadow: {
-      enabled: hasDropShadow,
-      color: config.dropShadowColor || "rgba(0,0,0,0.9)",
-      x: config.dropShadowX ?? 0,
-      y: config.dropShadowY ?? 4,
-      blur: config.dropShadowBlur ?? 14,
-    },
-    stroke: {
-      enabled: hasTextStroke,
-      color: config.strokeColor || "#000000",
-      width: config.strokeWidth ?? 1,
-    },
-    backgroundBox: {
-      enabled: hasBackground,
-      color: config.backgroundColor || "#000000",
-      paddingX: config.backgroundWidthPad ?? 20,
-      paddingY: config.backgroundHeightPad ?? 10,
-      radius: config.borderRadius ?? 16,
-      shadow: config.backgroundShadow ?? false,
-    },
-  };
+  const fallback = BUILTIN_TEMPLATES[0].config as StyleConfig;
 
   return {
     preset: config.preset || "captik-shadow",
-    fontFamily: config.fontFamily || "Roboto",
-    fontWeight: config.fontWeight || "900",
-    fontSize: config.fontSize || 44,
+    fontFamily: config.fontFamily || fallback.fontFamily,
+    fontWeight: config.fontWeight || fallback.fontWeight,
+    fontSize: config.fontSize || fallback.fontSize,
     isBold: config.isBold ?? true,
     isItalic: config.isItalic ?? false,
-    textCase: config.textCase || "none",
+    textCase: config.textCase || fallback.textCase,
     textAlign: config.textAlign || "center",
     positionX: config.positionX ?? 50,
     positionY: config.positionY ?? 76,
-    layoutMode: config.layoutMode || (config as any).layout || "splash",
-    layout: (config as any).layout || config.layoutMode || "splash",
+    layoutMode: config.layoutMode || config.layout || fallback.layout || "splash",
+    layout: config.layout || config.layoutMode || fallback.layout || "splash",
     fillType: config.fillType || "solid",
-    solidColor: config.solidColor || config.textColor || "#FFFFFF",
-    textColor: config.textColor || config.solidColor || "#FFFFFF",
-    primaryColor: config.primaryColor || config.textColor || "#FFFFFF",
+    solidColor: config.solidColor || config.textColor || fallback.primaryColor,
+    textColor: config.textColor || config.solidColor || fallback.primaryColor,
+    primaryColor: config.primaryColor || config.textColor || fallback.primaryColor,
     gradient: config.gradient || {
       stops: [
-        { color: "#06B6D4", offset: 0 },
-        { color: "#3B82F6", offset: 1 },
+        { color: "#FACC15", offset: 0 },
+        { color: "#F59E0B", offset: 1 },
       ],
       angle: 90,
       level: "char",
     },
-    emphasisMode: config.emphasisMode || "spotlight",
-    emphasisColor: config.emphasisColor || "#06B6D4",
-    emphasisScale: config.emphasisScale || (config as any).emphasisSizeMultiplier || 2.0,
-    emphasisFont: config.emphasisFont || config.emphasisFontFamily || config.fontFamily || "Roboto",
-    emphasisFontFamily: config.emphasisFontFamily || config.emphasisFont || config.fontFamily || "Roboto",
+    emphasisMode: config.emphasisMode || fallback.emphasisMode,
+    emphasisColor: config.emphasisColor || fallback.emphasisColor,
+    emphasisScale: config.emphasisScale || fallback.emphasisScale,
+    emphasisFont: config.emphasisFont || config.emphasisFontFamily || fallback.fontFamily,
+    emphasisFontFamily: config.emphasisFontFamily || config.emphasisFont || fallback.fontFamily,
     emphasisFontWeight: config.emphasisFontWeight || "900",
     emphasisTextCase: config.emphasisTextCase || "none",
     letterSpacing: config.letterSpacing ?? 0,
     wordSpacing: config.wordSpacing ?? 6,
     lineSpacing: config.lineSpacing ?? 1.0,
-    hasDropShadow: hasDropShadow,
-    dropShadowColor: config.dropShadowColor || "rgba(0,0,0,0.9)",
-    dropShadowX: config.dropShadowX ?? 0,
-    dropShadowY: config.dropShadowY ?? 4,
-    dropShadowBlur: config.dropShadowBlur ?? 14,
-    shadowLayers: config.shadowLayers || [{ color: "#000000", opacity: 90, x: 0, y: 4, blur: 14 }],
-    hasTextStroke: hasTextStroke,
-    strokeColor: config.strokeColor || "#000000",
+    hasDropShadow: config.hasDropShadow ?? fallback.effects.dropShadow.enabled,
+    dropShadowColor: config.dropShadowColor || fallback.effects.dropShadow.color,
+    dropShadowX: config.dropShadowX ?? fallback.effects.dropShadow.x,
+    dropShadowY: config.dropShadowY ?? fallback.effects.dropShadow.y,
+    dropShadowBlur: config.dropShadowBlur ?? fallback.effects.dropShadow.blur,
+    shadowLayers: config.shadowLayers || [{ color: "#000000", opacity: 85, x: 0, y: 4, blur: 12 }],
+    hasTextStroke: config.hasTextStroke ?? fallback.effects.stroke.enabled,
+    strokeColor: config.strokeColor || fallback.effects.stroke.color,
     strokeOpacity: config.strokeOpacity ?? 100,
-    strokeWidth: config.strokeWidth ?? 1,
+    strokeWidth: config.strokeWidth ?? fallback.effects.stroke.width,
     strokeOffset: config.strokeOffset ?? 0,
-    hasBackground: hasBackground,
-    backgroundColor: config.backgroundColor || "#000000",
+    hasBackground: config.hasBackground ?? fallback.effects.backgroundBox.enabled,
+    backgroundColor: config.backgroundColor || fallback.effects.backgroundBox.color,
     backgroundOpacity: config.backgroundOpacity ?? 50,
-    borderRadius: config.borderRadius ?? 16,
-    backgroundWidthPad: config.backgroundWidthPad ?? 20,
-    backgroundHeightPad: config.backgroundHeightPad ?? 10,
+    borderRadius: config.borderRadius ?? fallback.effects.backgroundBox.radius,
+    backgroundWidthPad: config.backgroundWidthPad ?? fallback.effects.backgroundBox.paddingX,
+    backgroundHeightPad: config.backgroundHeightPad ?? fallback.effects.backgroundBox.paddingY,
     backgroundShadow: config.backgroundShadow ?? false,
-    effects: effectCompat,
     wordsPerLine: config.wordsPerLine ?? 3,
     linesCount: config.linesCount ?? 1,
     behindSubject: config.behindSubject ?? false,
+    effects: config.effects || {
+      dropShadow: {
+        enabled: config.hasDropShadow ?? fallback.effects.dropShadow.enabled,
+        color: config.dropShadowColor || fallback.effects.dropShadow.color,
+        x: config.dropShadowX ?? fallback.effects.dropShadow.x,
+        y: config.dropShadowY ?? fallback.effects.dropShadow.y,
+        blur: config.dropShadowBlur ?? fallback.effects.dropShadow.blur,
+      },
+      stroke: {
+        enabled: config.hasTextStroke ?? fallback.effects.stroke.enabled,
+        color: config.strokeColor || fallback.effects.stroke.color,
+        width: config.strokeWidth ?? fallback.effects.stroke.width,
+      },
+      backgroundBox: {
+        enabled: config.hasBackground ?? fallback.effects.backgroundBox.enabled,
+        color: config.backgroundColor || fallback.effects.backgroundBox.color,
+        radius: config.borderRadius ?? fallback.effects.backgroundBox.radius,
+        paddingX: config.backgroundWidthPad ?? fallback.effects.backgroundBox.paddingX,
+        paddingY: config.backgroundHeightPad ?? fallback.effects.backgroundBox.paddingY,
+        shadow: config.backgroundShadow ?? false,
+      },
+    },
   };
 }
 
@@ -103,23 +101,24 @@ export interface CenterLayoutResult {
 
 export type CaptionLayoutResult = SplashLayoutResult | CenterLayoutResult;
 
+/**
+ * Splits caption words into layout blocks based on strict word emphasis (ignoring speech playback time).
+ */
 export function calculateCaptionLayout(
   words: WordItem[] = [],
   currentTime: number,
   config: StyleConfig
 ): CaptionLayoutResult {
-  if (!words || words.length === 0) {
+  if (!words || !Array.isArray(words) || words.length === 0) {
     return { isSplash: false, words: [] };
   }
 
-  const activeWordIndex = words.findIndex(
-    (w) => (currentTime >= w.start && currentTime <= w.end) || w.isEmphasized
-  );
+  // STRICT WORD EMPHASIS: Only find user-flagged keyword
+  const emphasizedIndex = words.findIndex((w) => Boolean(w.isEmphasized));
+  const targetIndex = emphasizedIndex !== -1 ? emphasizedIndex : -1;
+  const currentLayout = config.layoutMode || config.layout || "splash";
 
-  const targetIndex = activeWordIndex !== -1 ? activeWordIndex : 0;
-  const currentLayout = config.layoutMode || (config as any).layout || "splash";
-
-  if (currentLayout === "splash") {
+  if (currentLayout === "splash" && targetIndex !== -1) {
     const topWords = words.slice(0, targetIndex);
     const splashWord = words[targetIndex] || null;
     const bottomWords = words.slice(targetIndex + 1);

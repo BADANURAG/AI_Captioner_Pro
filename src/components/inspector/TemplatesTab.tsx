@@ -62,7 +62,6 @@ export const TemplatesTab: React.FC<TemplatesTabProps> = ({
             background: subTab === "builtin" ? "#1C1D21" : "transparent",
             color: subTab === "builtin" ? "#F59E0B" : "#71717A",
             cursor: "pointer",
-            transition: "all 0.15s ease-out",
           }}
         >
           Built-In Templates
@@ -79,7 +78,6 @@ export const TemplatesTab: React.FC<TemplatesTabProps> = ({
             background: subTab === "presets" ? "#1C1D21" : "transparent",
             color: subTab === "presets" ? "#F59E0B" : "#71717A",
             cursor: "pointer",
-            transition: "all 0.15s ease-out",
           }}
         >
           My Presets
@@ -151,7 +149,6 @@ export const TemplatesTab: React.FC<TemplatesTabProps> = ({
                 border: isActive ? "1px solid #F59E0B" : "1px solid rgba(255, 255, 255, 0.06)",
                 backgroundColor: isActive ? "#18191E" : "#16171B",
                 overflow: "hidden",
-                transition: "all 0.15s ease-out",
                 boxShadow: isActive ? "0 0 16px rgba(245, 158, 11, 0.15)" : "none",
               }}
             >
@@ -178,7 +175,7 @@ export const TemplatesTab: React.FC<TemplatesTabProps> = ({
               {isActive && (
                 <div style={{ padding: "0 14px 14px 14px", display: "flex", flexDirection: "column", gap: "12px", borderTop: "1px solid rgba(255, 255, 255, 0.04)", paddingTop: "10px" }}>
                   <div style={{ position: "relative", width: "100%", height: "96px", backgroundColor: "#0D0E11", borderRadius: "6px", border: "1px solid rgba(255, 255, 255, 0.08)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", overflow: "hidden", padding: "8px", boxSizing: "border-box" }}>
-                    <span style={{ fontSize: "10px", color: currentConfig.primaryColor, fontWeight: "600", transition: "color 0.15s ease-out" }}>
+                    <span style={{ fontSize: "10px", color: currentConfig.primaryColor, fontWeight: "600" }}>
                       the quick
                     </span>
                     <span
@@ -198,7 +195,7 @@ export const TemplatesTab: React.FC<TemplatesTabProps> = ({
                     >
                       BROWN
                     </span>
-                    <span style={{ fontSize: "10px", color: currentConfig.primaryColor, fontWeight: "600", transition: "color 0.15s ease-out" }}>
+                    <span style={{ fontSize: "10px", color: currentConfig.primaryColor, fontWeight: "600" }}>
                       fox jumps
                     </span>
                   </div>
