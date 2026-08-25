@@ -1,5 +1,6 @@
-import React, { useMemo } from "react";
-import { AbsoluteFill, Video, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import React, { useEffect, useMemo, useState } from "react";
+import { AbsoluteFill, delayRender, continueRender, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { Video } from "@remotion/media";
 import { WordItem, CaptionLine, StyleConfig } from "./types";
 import { defaultStyleConfig } from "./presets";
 
@@ -24,6 +25,7 @@ export const CaptionVideo: React.FC<CaptionVideoProps> = React.memo(({
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const [fontHandle] = useState(() => delayRender("Loading caption fonts"));
   const currentTime = frame / fps;
 
   const cfg = useMemo(() => normalizeTemplateConfig(styleConfig), [styleConfig]);
@@ -62,6 +64,28 @@ export const CaptionVideo: React.FC<CaptionVideoProps> = React.memo(({
     return `https://fonts.googleapis.com/css2?${fontQueries}&display=swap`;
   }, [cfg, wordsList]);
 
+  useEffect(() => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      continueRender(fontHandle);
+    };
+    const timeout = window.setTimeout(finish, 10000);
+    Promise.resolve(document.fonts?.ready).catch(() => undefined).finally(() => {
+      window.clearTimeout(timeout);
+      finish();
+    });
+    return () => window.clearTimeout(timeout);
+  }, [fontHandle]);
+
+  const resolvedVideoSrc = useMemo(() => {
+    if (!videoSrc) return staticFile("test_video.mp4");
+    if (/^(https?:|blob:|data:|\/)/i.test(videoSrc)) return videoSrc;
+    if (videoSrc.startsWith("uploads/")) return `http://localhost:5000/${videoSrc}`;
+    return staticFile(videoSrc);
+  }, [videoSrc]);
+
   // Compute Layout (Splash vs Center)
   const layoutData = useMemo(() => {
     if (!activeChunk || !activeChunk.words || activeChunk.words.length === 0) return null;
@@ -90,7 +114,9 @@ export const CaptionVideo: React.FC<CaptionVideoProps> = React.memo(({
     <AbsoluteFill style={{ backgroundColor: "#000000" }}>
       <link href={dynamicFonts} rel="stylesheet" />
       <Video
-        src={staticFile(videoSrc || "test_video.mp4")}
+        src={resolvedVideoSrc}
+        fallbackOffthreadVideoProps={{ pauseWhenBuffering: true }}
+        muted
         style={{ width: "100%", height: "100%" }}
       />
 

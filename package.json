@@ -7,6 +7,7 @@
   "private": true,
   "dependencies": {
     "@remotion/cli": "4.0.513",
+    "@remotion/media": "^4.0.513",
     "@remotion/tailwind-v4": "4.0.513",
     "comlink": "^4.4.2",
     "cors": "^2.8.6",

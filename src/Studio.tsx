@@ -7,6 +7,7 @@ import defaultCaptions from "./captions.json";
 
 export default function Studio() {
   const [transcript, setTranscript] = useState<WordItem[]>(defaultCaptions);
+  const [videoSrc, setVideoSrc] = useState<string>();
   const [styleConfig, setStyleConfig] = useState<StyleConfig>(() => ({
     ...defaultStyleConfig,
     preset: "hormozi",
@@ -40,6 +41,7 @@ export default function Studio() {
       const data = await res.json();
       if (data.success) {
         setTranscript(data.transcript);
+        setVideoSrc(data.videoFileName);
         setStatusText("Transcription complete!");
       }
     } catch {
@@ -114,13 +116,16 @@ export default function Studio() {
         <div style={{ width: "360px", height: "640px", borderRadius: "18px", overflow: "hidden", boxShadow: "0 25px 60px rgba(0,0,0,0.8)", border: "1px solid #1E293B", backgroundColor: "black" }}>
           <Player
             component={CaptionVideo}
-            inputProps={{ transcript, styleConfig }}
+            inputProps={{ transcript, styleConfig, videoSrc }}
             durationInFrames={totalFrames}
             fps={30}
             compositionWidth={1080}
             compositionHeight={1920}
             style={{ width: "100%", height: "100%" }}
             controls
+            autoPlay
+            initiallyMuted
+            logLevel="trace"
           />
         </div>
 

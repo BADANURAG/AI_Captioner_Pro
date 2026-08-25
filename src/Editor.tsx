@@ -39,6 +39,8 @@ export default function Editor() {
             compositionHeight={1920}
             style={{ width: "100%", height: "100%" }}
             controls
+            initiallyMuted
+            logLevel="trace"
           />
         </div>
       </div>
