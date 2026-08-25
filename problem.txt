@@ -23,3 +23,9 @@ SESSION UPDATE - 2026-08-24
 10. Project records used the literal "Just now" label and did not reliably preserve separate creation and last-edited timestamps.
 
 11. Trim Studio needed a switchable full-screen editing surface with multiple clip operations rather than a compact placeholder dialog.
+
+SESSION UPDATE - 2026-08-25
+
+12. EditorWorkspace displayed captions over a black viewport when the seeded project had no valid uploaded video path. It stored `test_video.mp4`, but that file was absent from the Vite public root, producing a demuxer error while loading `/test_video.mp4`.
+
+13. Remotion preview configuration also needed a supported media component, runtime upload URL handling, autoplay-safe muting, buffering protection, and diagnostics. External sample-video URLs were unsuitable because the app's cross-origin isolation policy blocked them.

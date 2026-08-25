@@ -66,3 +66,23 @@ SESSION UPDATE - 2026-08-24
    - `npm run build` completed successfully.
    - `node --check server.js` passed.
    - A live port-5000 header probe was inconclusive because an older process returned 404 for a file present in the current workspace; restart `node server.js` before runtime media testing.
+
+SESSION UPDATE - 2026-08-25
+
+14. Remotion media and async loading
+   Problem: The composition needed a supported media component, runtime source handling, buffering diagnostics, and a safe async font-loading handoff.
+   Fix: `CaptionVideo` now uses `@remotion/media` `Video`, preserves absolute/blob/upload URLs, enables `pauseWhenBuffering` through the fallback props, mutes composition playback, and resolves font loading with guarded `delayRender()`/`continueRender()` handling.
+
+15. Remotion Player diagnostics and autoplay
+   Problem: Legacy Player screens did not pass uploaded video sources or expose useful playback logs.
+   Fix: Studio stores the upload response `videoFileName` and passes it as `videoSrc`. Studio and Editor use `initiallyMuted` and `logLevel="trace"`.
+
+16. EditorWorkspace black preview
+   Problem: The seeded project referenced `test_video.mp4`, which does not exist in the Vite public root, leaving the interactive canvas black while captions still rendered.
+   Fix: `EditorWorkspace` resolves `uploads/...` through Express and uses the local uploaded MP4 as the seeded-project fallback. The interactive canvas remains native HTML video because the timeline playback hook requires a DOM media ref.
+
+17. Playback validation
+   - `npm run lint`: PASS.
+   - `npm run build`: PASS.
+   - Direct uploaded MP4 check through localhost:5000: PASS, readyState 4, duration 30.72 seconds, no media error.
+   - The dashboard thumbnail still requests `/test_video.mp4` for the seeded project and may remain black before the project is opened.

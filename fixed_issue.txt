@@ -52,4 +52,19 @@ Issues fixed:
    - Adapted EditorPage to the actual WaveformTrack data contract.
 
 7. Dependency cleanup
-   - Removed the temporary @remotion/media dependency after confirming interactive previews require native video elements.
+   - Interactive previews continue to use native video elements for DOM playback control, while @remotion/media is retained for the Remotion composition.
+
+8. Remotion and workspace playback update - 2026-08-25
+   - Added `@remotion/media` 4.0.513 for the Remotion composition.
+   - Changed `CaptionVideo` to use `@remotion/media` `Video`.
+   - Added buffering protection through `fallbackOffthreadVideoProps`.
+   - Added guarded font readiness handling with `delayRender()`, `continueRender()`, a timeout, and promise rejection handling.
+   - Added runtime URL resolution so uploaded Express paths are not incorrectly passed through `staticFile()`.
+   - Added `initiallyMuted` and `logLevel="trace"` to the legacy Remotion Players.
+   - Kept native HTML video in the interactive workspace because the optimized playback hook requires its DOM ref.
+   - Fixed the missing-video workspace fallback by routing uploads through localhost:5000 and using the local uploaded sample instead of `test_video.mp4`.
+
+9. Validation
+   - `npm run lint`: PASS.
+   - `npm run build`: PASS.
+   - Express-served uploaded MP4 browser check: PASS, readyState 4, duration 30.72 seconds, no media error.

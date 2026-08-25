@@ -212,3 +212,14 @@ Captik Studio is a local-first React caption editor that turns Whisper word time
 - `VideoTrimStudioModal` is a full-screen switchable Trim Studio with clip range editing, splitting, reordering, removal, and caption remapping while preserving existing editor routing and storage keys.
 - The main editor shell now uses shared theme variables for panel surfaces and adds consistent keyboard focus indicators.
 - Validation completed with `npm run lint`, `npm run build`, and `node --check server.js`. End-to-end media verification still requires restarting the backend with a valid video, Python Whisper, and ffmpeg.
+
+10. Playback and Remotion Updates - 2026-08-25
+
+- Added `@remotion/media` version 4.0.513 for the Remotion composition video component.
+- `CaptionVideo` now uses Remotion `Video`, preserves absolute/blob/upload URLs instead of incorrectly passing runtime URLs through `staticFile()`, and mutes composition playback for autoplay compatibility.
+- Caption font loading uses `delayRender()` and `continueRender()` with a 10-second timeout and rejection handling, preventing failed font loading from freezing rendering.
+- Remotion buffering protection is configured through `fallbackOffthreadVideoProps={{ pauseWhenBuffering: true }}`.
+- Legacy Remotion Players now pass uploaded `videoSrc` values, use `initiallyMuted`, and set `logLevel="trace"`.
+- The interactive `EditorWorkspace` canvas intentionally retains native HTML video because `useOptimizedVideoPlayer` requires a DOM video ref for seeking, playback events, audio activation, and the timeline HUD.
+- `EditorWorkspace` now routes `uploads/...` paths through `http://localhost:5000` and uses the locally served uploaded sample when the seeded project references the missing `test_video.mp4`.
+- `npm run lint` and `npm run build` passed. A direct browser check of the Express-served uploaded MP4 reached readyState 4, duration 30.72 seconds, with no media error.

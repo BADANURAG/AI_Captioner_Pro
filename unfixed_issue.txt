@@ -29,3 +29,16 @@ The following items were not changed because they require runtime or product-lev
 6. Runtime media verification remains
    - Restart the current backend process before checking Range responses because the previous port-5000 probe reached an older server instance.
    - Python, Whisper, ffmpeg, and a valid uploaded video are required for end-to-end transcription.
+
+SESSION UPDATE - 2026-08-25
+
+7. Seeded dashboard thumbnail remains unresolved
+   - Dashboard still renders its seeded project thumbnail from `/test_video.mp4`. The file is absent from the Vite public root, so that small thumbnail can remain black even after the `EditorWorkspace` fallback is corrected.
+   - A separate dashboard-thumbnail fallback or a valid persisted `videoFileName` should be implemented if the dashboard card must show media before the project is opened.
+
+8. Editor workspace browser retest limitation
+   - Static validation passed and the uploaded MP4 loaded successfully from Express.
+   - Automated dashboard-card interaction did not produce a conclusive editor-canvas media reading because the card interaction remained on the dashboard state. Manual verification should open the project after refreshing Vite and `node server.js`, then inspect the canvas video source.
+
+9. Export and full workflow
+   - A real Whisper transcription and Remotion MP4 export were not executed in this session.
